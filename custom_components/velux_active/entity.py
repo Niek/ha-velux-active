@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-import json
+from collections.abc import Mapping
+from typing import Any
 
 import aiohttp
 from homeassistant.exceptions import HomeAssistantError
@@ -10,17 +11,23 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .api import DEFAULT_TIMEOUT, VeluxActiveCannotConnect, VeluxActiveInvalidAuth
-from .const import (
-    CONTROL_URL,
-    DOMAIN,
-    MANUFACTURER,
-    VELUX_API_URL,
-    VELUX_APP_TYPE,
-    VELUX_APP_VERSION,
+from .api import (
+    DEFAULT_TIMEOUT,
+    SyncSetstateError,
+    VeluxActiveCannotConnect,
+    VeluxActiveInvalidAuth,
+    async_send_sync_setstate,
+    is_gateway_module,
 )
+from .const import CONTROL_URL, DOMAIN, MANUFACTURER
 from .coordinator import VeluxActiveDataUpdateCoordinator
 from .signing import resolve_bridge_id
+
+MODULE_MODELS: dict[str, str] = {
+    "NXO": "Opening",
+    "NXS": "Indoor Climate Sensor",
+    "NXD": "Departure Switch",
+}
 
 
 class VeluxActiveEntity(CoordinatorEntity[VeluxActiveDataUpdateCoordinator]):
@@ -48,14 +55,12 @@ class VeluxActiveEntity(CoordinatorEntity[VeluxActiveDataUpdateCoordinator]):
     def device_info(self) -> DeviceInfo:
         """Return device info for the module."""
         model = (self.module.velux_type or "cover").replace("_", " ").title()
-        return DeviceInfo(
-            configuration_url=CONTROL_URL,
-            identifiers={(DOMAIN, self.module.entity_id)},
-            manufacturer=MANUFACTURER,
+        return module_device_info(
+            self.module.entity_id,
             model=model,
             name=self.module.name,
             suggested_area=self._module_room_name(),
-            sw_version=str(getattr(self.module, "firmware_revision", "")) or None,
+            firmware_revision=getattr(self.module, "firmware_revision", None),
         )
 
     def _module_room_name(self) -> str | None:
@@ -88,7 +93,7 @@ class VeluxActiveEntity(CoordinatorEntity[VeluxActiveDataUpdateCoordinator]):
         nxg_ids = [
             module_id
             for module_id, module in home.modules.items()
-            if type(module).__name__ == "NXG"
+            if is_gateway_module(module)
         ]
         return resolve_bridge_id(getattr(self.module, "bridge", None), nxg_ids)
 
@@ -109,6 +114,26 @@ class VeluxActiveEntity(CoordinatorEntity[VeluxActiveDataUpdateCoordinator]):
             action=action,
         )
 
+    async def _async_set_module_state(
+        self,
+        fields: dict[str, Any],
+        *,
+        action: str,
+    ) -> None:
+        """Send an unsigned per-module setstate update and refresh coordinator state."""
+        home = self._get_home()
+        bridge_id = self._get_bridge_id(home) if home is not None else None
+        if home is None or bridge_id is None:
+            raise HomeAssistantError("Could not find home or gateway")
+
+        await self._async_setstate(
+            home,
+            [{"id": self._module_id, "bridge": bridge_id, **fields}],
+            action=action,
+        )
+        self.async_write_ha_state()
+        await self.coordinator.async_request_refresh()
+
 
 def gateway_device_info(gateway_id: str) -> DeviceInfo:
     """Return shared metadata for a VELUX gateway device."""
@@ -118,6 +143,49 @@ def gateway_device_info(gateway_id: str) -> DeviceInfo:
         manufacturer=MANUFACTURER,
         model="Gateway",
         name="VELUX Gateway",
+    )
+
+
+def module_device_info(
+    module_id: str,
+    *,
+    model: str,
+    name: str | None,
+    suggested_area: str | None = None,
+    firmware_revision: Any = None,
+) -> DeviceInfo:
+    """Return shared HA device metadata for a VELUX module."""
+    sw_version = (
+        str(firmware_revision)
+        if firmware_revision is not None and str(firmware_revision)
+        else None
+    )
+    info = DeviceInfo(
+        configuration_url=CONTROL_URL,
+        identifiers={(DOMAIN, module_id)},
+        manufacturer=MANUFACTURER,
+        model=model,
+        name=name or module_id,
+        sw_version=sw_version,
+    )
+    if suggested_area is not None:
+        info["suggested_area"] = suggested_area
+    return info
+
+
+def sensor_module_device_info(
+    module_id: str,
+    module: Mapping[str, Any],
+    *,
+    default_model: str = "Sensor Module",
+) -> DeviceInfo:
+    """Return HA device metadata for a physical VELUX NXS/NXD module."""
+    return module_device_info(
+        module_id,
+        model=MODULE_MODELS.get(str(module.get("type") or ""), default_model),
+        name=module.get("name"),
+        suggested_area=module.get("room_name"),
+        firmware_revision=module.get("firmware_revision"),
     )
 
 
@@ -135,24 +203,20 @@ async def async_post_setstate(
     Shared by the control platforms; signed and unsigned
     commands differ only in the per-module fields the caller supplies.
     """
-    payload = {
-        "app_type": VELUX_APP_TYPE,
-        "app_version": VELUX_APP_VERSION,
-        "home": {"id": home_id, "timezone": timezone, "modules": modules},
-    }
     try:
-        access_token = await client._auth.async_get_access_token()
-        session = async_get_clientsession(hass)
-        async with session.post(
-            f"{VELUX_API_URL}/syncapi/v1/setstate",
-            json=payload,
-            headers={
-                "Authorization": f"Bearer {access_token}",
-                "Content-Type": "application/json",
-            },
-            timeout=aiohttp.ClientTimeout(total=DEFAULT_TIMEOUT),
-        ) as response:
-            text = await response.text()
+        await async_send_sync_setstate(
+            async_get_clientsession(hass),
+            client.async_get_access_token,
+            home_id,
+            timezone,
+            modules,
+            action=action,
+            timeout=DEFAULT_TIMEOUT,
+        )
+    except SyncSetstateError as err:
+        if err.api_response:
+            client.handle_command_response(err.api_response)
+        raise HomeAssistantError(str(err)) from (err.__cause__ or err)
     except VeluxActiveInvalidAuth as err:
         raise HomeAssistantError(
             f"{action} failed: VELUX authentication failed; "
@@ -169,25 +233,3 @@ async def async_post_setstate(
         raise HomeAssistantError(
             f"{action} returned an invalid response encoding"
         ) from err
-
-    if not response.ok:
-        try:
-            error = json.loads(text)
-        except json.JSONDecodeError:
-            error = None
-        detail = f": {error}" if error is not None else ""
-        raise HomeAssistantError(f"{action} failed (HTTP {response.status}){detail}")
-    if not text.strip():
-        raise HomeAssistantError(
-            f"{action} returned empty response (status {response.status})"
-        )
-    try:
-        result = json.loads(text)
-    except json.JSONDecodeError as err:
-        raise HomeAssistantError(f"{action} returned an invalid JSON response") from err
-    if not isinstance(result, dict) or not isinstance(result.get("body", {}), dict):
-        raise HomeAssistantError(f"{action} returned an invalid response")
-    api_errors = result.get("body", {}).get("errors", [])
-    if api_errors:
-        client.handle_command_response(result)
-        raise HomeAssistantError(f"{action} errors: {api_errors}")

@@ -36,9 +36,7 @@ def request_context():
         hass=SimpleNamespace(session=session),
         client=SimpleNamespace(
             handle_command_response=Mock(),
-            _auth=SimpleNamespace(
-                async_get_access_token=AsyncMock(return_value="token")
-            ),
+            async_get_access_token=AsyncMock(return_value="token"),
         ),
     )
 
@@ -99,7 +97,7 @@ async def test_connection_timeout_is_contextual_and_not_retried(request_context)
 )
 async def test_expected_connection_failures_are_wrapped(request_context, stage, error):
     operation = {
-        "token": request_context.client._auth.async_get_access_token,
+        "token": request_context.client.async_get_access_token,
         "connect": request_context.pending.__aenter__,
         "read": request_context.response.text,
     }[stage]
@@ -116,7 +114,7 @@ async def test_expected_connection_failures_are_wrapped(request_context, stage, 
 
 async def test_auth_failure_has_action_context(request_context):
     error = VeluxActiveInvalidAuth("invalid_grant")
-    request_context.client._auth.async_get_access_token.side_effect = error
+    request_context.client.async_get_access_token.side_effect = error
 
     with pytest.raises(HomeAssistantError, match=ACTION) as raised:
         await send(request_context)

@@ -1,145 +1,128 @@
 # Velux Active with Netatmo - Home Assistant Integration
 
-A Home Assistant custom integration for Velux Active with Netatmo, supporting:
+A Home Assistant custom integration for **Velux Active with Netatmo** (`KIX 300`) and **Velux App Control** (`KIG 300`) gateways.
 
-- **Roof windows** - open, close, set position, stop. Requires one-time gateway pairing for signing keys.
-- **Roller shutters and awning blinds** - open, close, set position, stop. Works out of the box.
-- **Automatic ventilation** - enable or disable the gateway algorithm for roof windows. Works without signing keys.
-- **Departure mode** - lock/unlock all movement via the gateway (e.g. for alarm integrations). Locking works without keys; unlocking requires signing.
-- **Room climate sensors** - temperature, CO2, humidity, illuminance, air quality, plus NXS/NXD battery and RF diagnostics.
-- **Realtime cover state** - receive cover movement and position updates from the VELUX cloud event stream.
+Control your VELUX roof windows, roller shutters, awning blinds, departure mode, automatic ventilation, and room climate sensors — with realtime cover updates over the VELUX event stream.
+
+## What Works Out of the Box vs. Gateway Pairing
+
+VELUX requires cryptographic signing for security-sensitive actions (moving roof windows and unlocking departure mode). The integration can pair directly with your gateway over your local network during setup — no app patching or manual extraction needed.
+
+| Feature | Works out of the box? |
+| --- | --- |
+| Roller shutters & awning blinds (open, close, position, stop) | Yes |
+| Room climate sensors (temperature, CO₂, humidity, illuminance, AQI) | Yes |
+| Auto Ventilation & Silent Operation switches | Yes |
+| Gateway Departure Mode — **Lock (away)** | Yes |
+| Stop all movements & Identify buttons | Yes |
+| Indoor climate sensor controlled-products setting & diagnostics | Yes |
+| Roof windows (open, close, position, stop) | Requires one-time gateway pairing |
+| Gateway Departure Mode — **Unlock (home)** | Requires one-time gateway pairing |
 
 ---
 
 ## Installation
 
-### Via Marketplace
+### Home Assistant Marketplace (Recommended)
 
-Available in the [Home Assistant Marketplace](https://www.home-assistant.io/integrations/marketplace/) catalog. Marketplace is built into Home Assistant 2026.11 and later and replaces HACS.
+Available in the [Home Assistant Marketplace](https://www.home-assistant.io/integrations/marketplace/) (built into Home Assistant 2026.11 and later, replacing HACS).
 
 [![Open your Home Assistant instance and open Velux Active with Netatmo in Marketplace.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Niek&repository=ha-velux-active&category=integration)
 
-1. Click the button above, or go to **Settings -> Marketplace** and search for **Velux Active with Netatmo**.
-2. Open the repository, select **Install**, and confirm the installation.
+1. Click the button above, or open **Settings → Marketplace** and search for **Velux Active with Netatmo**.
+2. Select **Install** and confirm.
 3. Restart Home Assistant if prompted, then continue with [Setup](#setup).
 
-Existing HACS installations migrate to Marketplace automatically when Home Assistant starts after the upgrade. There is no need to reinstall this integration.
+> Existing HACS installations migrate to Marketplace automatically after upgrading to Home Assistant 2026.11 — you don't need to reinstall.
+>
+> On Home Assistant versions before 2026.11, install via **HACS** (the button above works for HACS too), select **Download**, and restart Home Assistant.
 
-On Home Assistant versions before 2026.11, use HACS: search for **Velux Active with Netatmo**, select **Download**, and restart Home Assistant. The button above also works with HACS.
+### Manual Installation
 
-### Manual
+Copy `custom_components/velux_active` into your Home Assistant `/config/custom_components/` directory and restart Home Assistant.
 
-Copy the `velux_active` folder into your `/config/custom_components/` directory and restart Home Assistant.
+### Updating
 
-### Updates
-
-Marketplace updates appear under **Settings -> Updates**. Install the update there, then restart Home Assistant to apply it.
+For Marketplace and HACS installs, updates appear automatically under **Settings → Updates**. Install the update and restart Home Assistant to apply it.
 
 ---
 
 ## Setup
 
-1. Go to **Settings -> Devices & Services -> Add Integration**.
+1. Go to **Settings → Devices & Services → Add Integration**.
 2. Search for **Velux Active with Netatmo**.
-3. Enter your VELUX ACTIVE account email and password.
-4. Choose how to configure roof-window signing keys:
-   - **Pair with gateway**: recommended for roof windows.
-   - **Manual**: enter an existing **Hash Sign Key** and **Sign Key ID**.
-   - **Skip**: use this if you only have roller shutters or blinds.
+3. Sign in with your VELUX ACTIVE account email and password.
+4. Choose how to set up roof-window signing keys:
+   - **Pair with gateway** *(recommended)* — automatically retrieves keys from your gateway on the local network.
+   - **Enter keys manually** — use existing keys you already have.
+   - **Skip roof-window signing** — choose this if you only control shutters, blinds, or sensors.
 
-### Gateway Pairing
+### Pairing With Your Gateway
 
-Roof windows require cryptographic signing. The integration can retrieve the required signing keys directly from the gateway during setup.
+**Before you start:**
+- Home Assistant and the VELUX gateway must be on the same local network.
+- Home Assistant must be able to reach the gateway's IP address or hostname on TCP port `25050` during pairing.
+- You'll need to press the physical button on the gateway.
 
-Requirements:
+**Steps:**
+1. Choose **Pair with gateway** during setup (if you have multiple gateways, pick the one to pair).
+2. Enter the gateway's local IP address or hostname and submit. Home Assistant will ask the VELUX cloud to put the gateway into pairing mode.
+3. Wait for the gateway LED to start flashing.
+4. Press the physical button on the gateway.
+5. Submit the next screen in Home Assistant to finish retrieving and storing the signing keys.
 
-- Home Assistant must be on the same local network as the VELUX gateway.
-- Home Assistant must be able to reach the gateway IP address or hostname on TCP port `25050` while pairing.
-- You need physical access to the gateway button.
+### Updating Keys Later
 
-Pairing flow:
+To pair a gateway or update keys on an existing installation, open the integration's **Configure** (options) menu in Home Assistant. Do not edit Home Assistant `.storage` files directly.
 
-1. Select **Pair with gateway** during setup.
-2. Enter the gateway local IP address or hostname.
-3. Submit the form. Home Assistant asks the VELUX/Netatmo cloud API to put the gateway into key retrieval mode.
-4. Wait for the gateway LED to flash.
-5. Press the physical gateway button.
-6. Submit the next Home Assistant form to retrieve and store the signing keys.
-
-After pairing, roof windows can be opened, closed, stopped, and moved to a specific position.
-
-### Existing Installations
-
-To add or refresh signing keys later, open the integration options in Home Assistant and choose **Pair with gateway** or **Manual**. Do not edit Home Assistant `.storage` files directly.
-
-### Manual Key Fallback
-
-Manual key entry is kept as an advanced fallback if gateway pairing cannot be used on your network. Normal users should not need Android patching, mitmproxy, or manual storage edits.
-
-Advanced/debug signing-key extraction notes are in [`dev/signing-key-extraction.md`](dev/signing-key-extraction.md).
+If local pairing isn't possible on your network, see the [advanced manual key extraction guide](dev/signing-key-extraction.md).
 
 ---
 
 ## Entities
 
-After setup, the integration creates entities for supported devices:
+| Device | Entities | Notes |
+| --- | --- | --- |
+| **Roof windows** | Cover (open, close, stop, set position)<br>**Auto Ventilation** switch<br>**Silent Operation** switch *(if supported)*<br>**Identify** button | Movement requires signing keys. Exposes `secure_position` and `rain_position` attributes when reported. |
+| **Roller shutters & awning blinds** | Cover (open, close, stop, set position)<br>**Silent Operation** switch *(if supported)*<br>**Identify** button | Works without signing keys. |
+| **Gateway (`NXG`)** | **Departure Mode** lock<br>**Stop all movements** button<br>**Identify** button<br>**Connectivity** diagnostic binary sensor | *Opt-in diagnostics (disabled by default):* **Reported rain** binary sensor, **Wi-Fi signal strength**, and **Wi-Fi signal quality**. |
+| **Room climate** | **Temperature**, **CO₂**, **Humidity**, **Illuminance**, and **Air quality index** sensors | Grouped per room; includes comfort thresholds and algorithm status as attributes. |
+| **Indoor climate sensor (`NXS`)** | **Battery** diagnostic sensor<br>**Controlled products** select (`windows` / `external_covers`)<br>**Identify** button | *Opt-in diagnostics (disabled by default):* **Battery voltage**, **Battery state**, **RF signal strength**, and **RF signal quality**. |
+| **Departure switch (`NXD`)** | **Battery** diagnostic sensor<br>**Identify** button | *Opt-in diagnostics (disabled by default):* **Battery voltage**, **Battery state**, **RF signal strength**, and **RF signal quality**. |
 
-- **Roof windows**: `cover.window_name` - open, close, set position, stop.
-  Exposes `secure_position` and `rain_position` attributes when the installed `pyatmo` reports them.
-- **Roof windows**: `switch.window_name_auto_ventilation` - enable or disable automatic ventilation.
-- **Roller shutters / awning blinds**: `cover.blind_name` - open, close, set position, stop.
-- **Gateway**: `lock.velux_gateway_departure_mode` - lock (away) or unlock (home) departure mode.
-- **Gateway**: diagnostic connectivity and reported-rain binary sensors. The
-  reported-rain entity is disabled by default.
-- **Rooms with climate data**: temperature, CO2, humidity, illuminance, and air-quality-index sensors.
-- **NXS/NXD modules**: diagnostic battery sensor with battery state and RF attributes.
+### Good to Know
 
-Roof-window movement requires signing keys. Roller shutters, awning blinds, and the auto-ventilation switch work without signing keys.
-
-The reported-rain entity mirrors the gateway state exposed by pyatmo. That value
-can be significantly delayed or stale, so treat it as informational rather than
-as a safety sensor. The entity is unavailable while the gateway is unreachable
-or until pyatmo reports a rain value. Enable it manually in the Home Assistant
-entity registry if useful.
-
-Signed roof-window commands always include the VELUX rain override so they do not depend on the reported-rain state being current. During rain, VELUX limits openings to 50% and closes them after at most 15 minutes.
-
-### Realtime Updates
-
-The integration subscribes to the VELUX cloud event stream and applies cover
-movement and position updates as they arrive. Normal 30-second REST polling is
-kept as a fallback for missed events and for gateway, climate, and diagnostic
-data that is not included in cover events.
+- **Realtime updates:** Cover movement and position changes update as they arrive over the VELUX cloud WebSocket stream. Regular 30-second polling continues in the background for climate, gateway, and diagnostic data (and as a fallback for missed events).
+- **Departure Mode:** Locking sets the gateway to *away* and blocks all window and blind movement (useful for alarm automations; no signing keys needed). Unlocking returns the gateway to *home* and requires signing keys.
+- **Automatic ventilation:** Turns the gateway's ventilation algorithm on or off per roof window without needing signing keys. When off, the window only moves on manual commands from Home Assistant or the VELUX app.
+- **Rain behavior:** Signed roof-window commands always include the VELUX rain override so they don't get stuck on stale cloud rain data. When it is actually raining, VELUX hardware still caps openings at 50% and closes them after at most 15 minutes. The opt-in **Reported rain** sensor can lag behind real weather — treat it as informational rather than a safety trigger.
 
 ---
 
-## Departure Mode
+## Troubleshooting
 
-Each VELUX gateway is exposed as a **Departure Mode** lock:
+### Gateway pairing fails
+Check that:
+- Home Assistant and the VELUX gateway are on the same local network (no VLAN/firewall blocking TCP port `25050`).
+- The gateway IP address or hostname is correct.
+- The gateway LED is flashing *before* you press the physical gateway button.
+- You press **Submit** in Home Assistant *after* pressing the gateway button.
 
-- Locked (away): the gateway disables all window and blind movement. This is an unsigned command and works without signing keys.
-- Unlocked (home): normal operation resumes. Unlocking is a signed command, so it needs the same signing keys as roof-window control — without them the lock stays available but unlocking fails with a clear error.
+If pairing still fails, power-cycle the gateway for 30 seconds and try again, or use [manual key extraction](dev/signing-key-extraction.md).
 
----
+### API rate limit errors
+If your logs show `API limit exceeded. This could be your Application limit or User limit`, Netatmo has temporarily throttled the account (limits are shared across integrations using the same account). It usually clears within 30–60 minutes. Avoid restarting Home Assistant repeatedly in quick succession.
 
-## Automatic Ventilation
+### Covers show `unknown` after startup
+This usually means the gateway was temporarily unreachable or the API was rate-limited when Home Assistant started. The integration retries automatically on the next poll. If devices stay `unknown` after a few minutes, check that the gateway has a solid green LED and internet access.
 
-For roof windows, the integration exposes an **Auto Ventilation** switch when the VELUX API reports the window algorithm mode.
+### Gateway goes offline
+If the gateway drops its cloud connection, the official VELUX app will usually be unable to control devices too. Unplugging the gateway for 30 seconds and plugging it back in generally resolves it.
 
-- On: the VELUX gateway can automatically adjust the window based on its ventilation algorithm.
-- Off: the window only moves in response to manual commands from Home Assistant or the VELUX app.
+### A roof window is detected as a shutter (or vice versa)
+The VELUX API reports roof windows and shutters under the same module type (`NXO`). The integration uses the reported `velux_type` field first and only falls back to name keywords (`window`, `fenetre`, `fenêtre`, `fenster`, `raam`, `finestra`) when `velux_type` is missing.
 
-The switch changes the window `mode` through the VELUX API (an unsigned command) and checks the response for API-level errors.
-
----
-
-## Window Detection
-
-The VELUX API uses the same module type for some roof windows and shutters. Outside the manual override below, the integration treats the reported `velux_type` as authoritative and falls back to common words in the module name, such as `window`, `fenetre`, `fenster`, `raam`, and `finestra`, only when that field is missing.
-
-If your windows are not detected correctly, add their module IDs to `WINDOW_MODULE_IDS` in `cover.py`.
-
-To find module IDs, enable debug logging:
+If a window is still misclassified, enable debug logging to find its module ID:
 
 ```yaml
 logger:
@@ -147,19 +130,22 @@ logger:
     custom_components.velux_active: debug
 ```
 
-Then restart Home Assistant and look for log lines like:
+Restart Home Assistant, look for a line like:
 
 ```text
 Cover entity created: id=aabbcc1122334455 name='Window 1' is_window=True signing=True
 ```
 
+and add the module ID to `WINDOW_MODULE_IDS` in `custom_components/velux_active/cover.py` (or open an issue with that log line).
+
 ---
 
-## How Signing Works
+## Advanced & Developer Details
 
-The VELUX API requires roof-window commands to be signed with HMAC-SHA512. This prevents unauthorized control of windows.
+<details>
+<summary>How roof-window signing works</summary>
 
-The signature is computed as:
+VELUX signs roof-window position commands with HMAC-SHA512 using the key retrieved during gateway pairing:
 
 ```text
 msg    = f"target_position{position}{timestamp}{nonce}{device_id}"
@@ -167,19 +153,16 @@ hash   = HMAC-SHA512(key=base64decode(HashSignKey), msg=msg)
 result = base64encode(hash).replace('+', '-').replace('/', '_')
 ```
 
-When multiple windows are commanded at the same time, commands are sent in a single API call with the same timestamp and incrementing nonces.
+When multiple windows are commanded together (e.g. via a Home Assistant cover group), commands arriving within 150 ms are combined into a single API request with a shared timestamp and incrementing nonces, matching the VELUX app.
 
----
+</details>
 
-## Troubleshooting
+<details>
+<summary>Standalone debug CLI (<code>client.py</code>)</summary>
 
-### Standalone Debug Client
+This repository includes `client.py`, a standalone `uv` script for testing login, device discovery, raw API responses, realtime events, and cover commands outside Home Assistant.
 
-This repository includes `client.py`, a standalone `uv` script for checking login, device discovery, raw API responses, and control commands outside Home Assistant.
-
-The integration and standalone client use the Android app version value `791304000`, corresponding to app 3.4.0.0. For API debugging, the standalone client can override this with `--app-version` or the `VELUX_APP_VERSION` environment variable.
-
-Examples:
+Both the integration and `client.py` identify as Android app version `791304000` (app 3.4.0.0). You can override this in the CLI with `--app-version` or `VELUX_APP_VERSION`.
 
 ```sh
 ./client.py login you@example.com 'your-password'
@@ -189,48 +172,11 @@ Examples:
 ./client.py set-cover-position <device_id> 50 --email you@example.com --password 'your-password'
 ```
 
-To reuse tokens from an existing Home Assistant setup without printing them, export them from `.storage/core.config_entries`:
+To reuse OAuth tokens from an existing Home Assistant instance without printing them:
 
 ```sh
 eval "$(ssh root@HOME_ASSISTANT_HOST 'cat /config/.storage/core.config_entries' | jq -r '.data.entries[] | select(.domain == "velux_active").data | @sh "export VELUX_ACCESS_TOKEN=\(.access_token) VELUX_REFRESH_TOKEN=\(.refresh_token) VELUX_EXPIRES_AT=\(.token_expires_at)"')"
-```
-
-Then run:
-
-```sh
 ./client.py list-devices
 ```
 
-### Gateway Pairing Fails
-
-Check that:
-
-- Home Assistant and the VELUX gateway are on the same local network.
-- The gateway IP address or hostname is correct.
-- TCP port `25050` is reachable from Home Assistant while the gateway is in pairing mode.
-- The gateway LED is flashing before you press the physical gateway button.
-- You press the Home Assistant submit button after pressing the gateway button.
-
-If automatic pairing still fails, use manual key entry with the advanced/debug notes in [`dev/signing-key-extraction.md`](dev/signing-key-extraction.md).
-
-### API Rate Limit Errors
-
-The Netatmo API has rate limits shared across integrations using the same account. If you see errors like:
-
-```text
-API limit exceeded. This could be your Application limit or User limit.
-```
-
-The account is temporarily throttled. It usually clears within 30-60 minutes. To avoid triggering it:
-
-- Do not restart Home Assistant repeatedly in quick succession.
-- Avoid setting a polling interval below 30 seconds.
-- Be aware that fast polling after movement commands is cancelled if a rate limit is detected.
-
-### Windows Showing Unknown State On Startup
-
-This can happen if the gateway is temporarily offline or the API is rate limited when Home Assistant starts. The integration retries on the next poll. If windows remain unknown after a few minutes, check that the VELUX gateway has a solid green light and internet access.
-
-### Gateway Goes Offline
-
-If the gateway loses its cloud connection, the VELUX app will usually also be unable to control devices. Power cycling the gateway for 30 seconds often resolves this.
+</details>

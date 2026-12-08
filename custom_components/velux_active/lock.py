@@ -21,14 +21,10 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import (
-    CONF_HASH_SIGN_KEY,
-    CONF_SIGN_KEY_GATEWAY_ID,
-    CONF_SIGN_KEY_ID,
-)
+from .api import is_gateway_module
 from .coordinator import VeluxActiveConfigEntry, VeluxActiveDataUpdateCoordinator
 from .entity import async_post_setstate, gateway_device_info
-from .signing import allocate_nonces, compute_scenario_hash
+from .signing import SigningConfig, allocate_nonces, compute_scenario_hash
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -37,7 +33,7 @@ def _iter_gateways(coordinator: VeluxActiveDataUpdateCoordinator):
     """Yield (home_id, bridge_id) for every NXG gateway across all homes."""
     for home in coordinator.data.homes.values():
         for module_id, module in home.modules.items():
-            if type(module).__name__ == "NXG":
+            if is_gateway_module(module):
                 yield home.entity_id, module_id
 
 
@@ -80,13 +76,7 @@ class VeluxDepartureLock(
         # never collide.
         self._attr_unique_id = f"{bridge_id}_departure_lock"
 
-        entry_data = coordinator.config_entry.data
-        self._hash_sign_key: str = entry_data.get(CONF_HASH_SIGN_KEY, "").strip()
-        self._sign_key_id: str = entry_data.get(CONF_SIGN_KEY_ID, "").strip()
-        self._sign_key_gateway_id: str = entry_data.get(
-            CONF_SIGN_KEY_GATEWAY_ID, ""
-        ).strip()
-        self._signing_enabled: bool = bool(self._hash_sign_key and self._sign_key_id)
+        self._signing = SigningConfig.from_mapping(coordinator.config_entry.data)
         # Match the app's signer: advance the nonce when the timestamp repeats
         # so two unlocks in the same second never reuse a (timestamp, nonce) pair.
         self._last_ts: int = 0
@@ -121,15 +111,15 @@ class VeluxDepartureLock(
 
     async def async_unlock(self, **kwargs: Any) -> None:
         """Deactivate departure mode (home). Requires signing keys."""
-        if not self._signing_enabled:
+        if not self._signing.enabled:
             raise HomeAssistantError(
                 "Cannot unlock departure mode: signing keys (Hash Sign Key + "
                 "Sign Key ID) are not configured. Locking works without them, "
                 "but unlocking requires signing."
             )
-        if self._sign_key_gateway_id and self._bridge_id != self._sign_key_gateway_id:
+        if not self._signing.allows_gateway(self._bridge_id):
             raise HomeAssistantError(
-                f"Signing keys were paired with gateway {self._sign_key_gateway_id}, "
+                f"Signing keys were paired with gateway {self._signing.gateway_id}, "
                 f"not {self._bridge_id}; re-pair to unlock this gateway."
             )
 
@@ -140,11 +130,11 @@ class VeluxDepartureLock(
         module = {
             "id": self._bridge_id,
             "nonce": nonce,
-            "sign_key_id": self._sign_key_id,
+            "sign_key_id": self._signing.sign_key_id,
             "scenario": "home",
             "timestamp": timestamp,
             "hash_scenario": compute_scenario_hash(
-                self._hash_sign_key, "home", timestamp, nonce, self._bridge_id
+                self._signing.hash_sign_key, "home", timestamp, nonce, self._bridge_id
             ),
         }
         await self._async_scenario([module], "unlock")

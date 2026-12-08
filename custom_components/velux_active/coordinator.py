@@ -22,6 +22,7 @@ from .api import (
     VeluxActiveData,
     VeluxActiveInvalidAuth,
 )
+from .batch import BatchCommandManager
 from .connectivity import gateway_reachable
 from .const import DOMAIN, LOGGER, UPDATE_INTERVAL
 from .realtime import MAX_RECONNECT_DELAY, RECONNECT_DELAY
@@ -58,6 +59,7 @@ class VeluxActiveDataUpdateCoordinator(DataUpdateCoordinator[VeluxActiveData]):
         )
         self.client = client
         client.command_response_received = self._handle_command_response
+        self.batch_manager = BatchCommandManager()
         self.gateway_stop_sequences: dict[str, int] = {}
         self._fast_poll_task: asyncio.Task | None = None
         self._realtime_task: asyncio.Task[None] | None = None
@@ -98,6 +100,17 @@ class VeluxActiveDataUpdateCoordinator(DataUpdateCoordinator[VeluxActiveData]):
         task.cancel()
         with suppress(asyncio.CancelledError):
             await task
+
+    async def async_stop_tasks(self) -> None:
+        """Stop integration-managed background tasks and pending batches on unload."""
+        await self.async_stop_realtime()
+        fast_poll_task = self._fast_poll_task
+        self._fast_poll_task = None
+        if fast_poll_task is not None and not fast_poll_task.done():
+            fast_poll_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await fast_poll_task
+        await self.batch_manager.async_cancel()
 
     async def _async_listen_realtime(self) -> None:
         """Merge realtime cover events into the current coordinator data."""

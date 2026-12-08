@@ -13,6 +13,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from pyatmo.exceptions import ApiError
 from velux_active.api import VeluxActiveCannotConnect, VeluxActiveInvalidAuth
+from velux_active.batch import BatchCommandError, BatchCommandManager
 from velux_active.coordinator import (
     _FAILURE_THRESHOLD,
     VeluxActiveDataUpdateCoordinator,
@@ -241,3 +242,31 @@ async def test_stop_realtime_cancels_listener_task():
 
     assert coordinator._realtime_task is None
     assert task.cancelled()
+
+
+async def test_stop_tasks_cancels_realtime_fast_poll_and_batch_tasks():
+    coordinator = object.__new__(VeluxActiveDataUpdateCoordinator)
+    realtime_started = asyncio.Event()
+    fast_poll_started = asyncio.Event()
+
+    async def wait_forever(flag):
+        flag.set()
+        await asyncio.Event().wait()
+
+    realtime_task = asyncio.create_task(wait_forever(realtime_started))
+    fast_poll_task = asyncio.create_task(wait_forever(fast_poll_started))
+    await asyncio.gather(realtime_started.wait(), fast_poll_started.wait())
+
+    coordinator._realtime_task = realtime_task
+    coordinator._fast_poll_task = fast_poll_task
+    coordinator.batch_manager = BatchCommandManager()
+    pending_future = coordinator.batch_manager.queue("window1", 100)
+
+    await coordinator.async_stop_tasks()
+
+    assert coordinator._realtime_task is None
+    assert coordinator._fast_poll_task is None
+    assert realtime_task.cancelled()
+    assert fast_poll_task.cancelled()
+    with pytest.raises(BatchCommandError, match="integration unloaded"):
+        await pending_future

@@ -1,4 +1,4 @@
-"""Switch platform for VELUX Active automatic ventilation."""
+"""Switch platform for VELUX Active automatic ventilation and silent mode."""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ from typing import Any
 
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import VeluxActiveConfigEntry, VeluxActiveDataUpdateCoordinator
@@ -32,13 +31,12 @@ async def async_setup_entry(
 ) -> None:
     """Set up VELUX window/shutter switches."""
     coordinator = entry.runtime_data
-    entities = []
+    entities: list[SwitchEntity] = []
     for module_id, module in sorted(coordinator.data.covers.items()):
         if getattr(module, "silent", None) is not None:
             entities.append(VeluxSilentModeSwitch(coordinator, module_id))
-        if not _module_is_window(module_id, module):
-            continue
-        entities.append(VeluxAlgorithmSwitch(coordinator, module_id))
+        if _module_is_window(module_id, module):
+            entities.append(VeluxAlgorithmSwitch(coordinator, module_id))
     async_add_entities(entities)
 
 
@@ -70,34 +68,29 @@ class VeluxAlgorithmSwitch(VeluxActiveEntity, SwitchEntity):
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Enable automatic ventilation."""
-        await self._async_set_mode(WRITE_MODE_ON)
+        _LOGGER.debug(
+            "Setting automatic ventilation mode %s for %s",
+            WRITE_MODE_ON,
+            self._module_id,
+        )
+        await self._async_set_module_state(
+            {"mode": WRITE_MODE_ON}, action="Auto ventilation command"
+        )
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Disable automatic ventilation."""
-        await self._async_set_mode(WRITE_MODE_OFF)
-
-    async def _async_set_mode(self, mode: str) -> None:
-        """Send an unsigned mode setstate command for this window."""
-        home = self._get_home()
-        bridge_id = self._get_bridge_id(home) if home is not None else None
-        if home is None or bridge_id is None:
-            raise HomeAssistantError("Could not find home or gateway")
-
         _LOGGER.debug(
-            "Setting automatic ventilation mode %s for %s", mode, self._module_id
+            "Setting automatic ventilation mode %s for %s",
+            WRITE_MODE_OFF,
+            self._module_id,
         )
-        await self._async_setstate(
-            home,
-            [{"id": self._module_id, "bridge": bridge_id, "mode": mode}],
-            action="Auto ventilation command",
+        await self._async_set_module_state(
+            {"mode": WRITE_MODE_OFF}, action="Auto ventilation command"
         )
-
-        self.async_write_ha_state()
-        await self.coordinator.async_request_refresh()
 
 
 class VeluxSilentModeSwitch(VeluxActiveEntity, SwitchEntity):
-    """Switch to enable or disable silent operation for a window."""
+    """Switch to enable or disable silent operation for a cover."""
 
     _attr_icon = "mdi:volume-mute"
 
@@ -118,25 +111,14 @@ class VeluxSilentModeSwitch(VeluxActiveEntity, SwitchEntity):
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Enable silent operation."""
-        await self._async_set_silent(True)
+        _LOGGER.debug("Setting silent operation to True for %s", self._module_id)
+        await self._async_set_module_state(
+            {"silent": True}, action="Silent operation command"
+        )
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Disable silent operation."""
-        await self._async_set_silent(False)
-
-    async def _async_set_silent(self, enabled: bool) -> None:
-        """Send an unsigned silent setstate command for this window."""
-        home = self._get_home()
-        bridge_id = self._get_bridge_id(home) if home is not None else None
-        if home is None or bridge_id is None:
-            raise HomeAssistantError("Could not find home or gateway")
-
-        _LOGGER.debug("Setting silent operation to %s for %s", enabled, self._module_id)
-        await self._async_setstate(
-            home,
-            [{"id": self._module_id, "bridge": bridge_id, "silent": enabled}],
-            action="Silent operation command",
+        _LOGGER.debug("Setting silent operation to False for %s", self._module_id)
+        await self._async_set_module_state(
+            {"silent": False}, action="Silent operation command"
         )
-
-        self.async_write_ha_state()
-        await self.coordinator.async_request_refresh()

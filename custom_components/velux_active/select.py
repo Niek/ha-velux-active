@@ -13,13 +13,9 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .api import VeluxActiveCannotConnect
-from .const import (
-    CONTROL_URL,
-    CONTROLLED_OPENERS_OPTIONS,
-    DOMAIN,
-    MANUFACTURER,
-)
+from .const import CONTROLLED_OPENERS_OPTIONS
 from .coordinator import VeluxActiveConfigEntry, VeluxActiveDataUpdateCoordinator
+from .entity import sensor_module_device_info
 
 
 async def async_setup_entry(
@@ -87,18 +83,8 @@ class VeluxControlledOpenersSelect(
     @property
     def device_info(self) -> DeviceInfo:
         """Attach the select to the physical indoor climate sensor."""
-        module = self._module
-        firmware_revision = module.get("firmware_revision")
-        return DeviceInfo(
-            configuration_url=CONTROL_URL,
-            identifiers={(DOMAIN, self._module_id)},
-            manufacturer=MANUFACTURER,
-            model="Indoor Climate Sensor",
-            name=module.get("name") or self._module_id,
-            suggested_area=module.get("room_name"),
-            sw_version=str(firmware_revision)
-            if firmware_revision is not None
-            else None,
+        return sensor_module_device_info(
+            self._module_id, self._module, default_model="Indoor Climate Sensor"
         )
 
     @property

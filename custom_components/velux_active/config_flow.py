@@ -264,6 +264,7 @@ class VeluxActiveConfigFlow(_VeluxPairingFlow, ConfigFlow, domain=DOMAIN):
 
             self._entry_data[CONF_HASH_SIGN_KEY] = ""
             self._entry_data[CONF_SIGN_KEY_ID] = ""
+            self._entry_data[CONF_SIGN_KEY_GATEWAY_ID] = ""
             return self.async_create_entry(title=self._username, data=self._entry_data)
 
         return self.async_show_form(
@@ -391,7 +392,12 @@ class VeluxActiveOptionsFlow(_VeluxPairingFlow, OptionsFlow):
                 return await self.async_step_select_gateway()
             if method == PAIRING_METHOD_SKIP:
                 return self.async_create_entry(
-                    title="", data={CONF_HASH_SIGN_KEY: "", CONF_SIGN_KEY_ID: ""}
+                    title="",
+                    data={
+                        CONF_HASH_SIGN_KEY: "",
+                        CONF_SIGN_KEY_ID: "",
+                        CONF_SIGN_KEY_GATEWAY_ID: "",
+                    },
                 )
             return await self.async_step_keys()
 

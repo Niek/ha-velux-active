@@ -10,7 +10,64 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
+
+from .const import (
+    CONF_HASH_SIGN_KEY,
+    CONF_SIGN_KEY_GATEWAY_ID,
+    CONF_SIGN_KEY_ID,
+    VELUX_APP_TYPE,
+    VELUX_APP_VERSION,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class SigningConfig:
+    """Stored roof-window / departure-mode signing credentials."""
+
+    hash_sign_key: str = ""
+    sign_key_id: str = ""
+    gateway_id: str = ""
+
+    @classmethod
+    def from_mapping(cls, data: Mapping[str, Any]) -> SigningConfig:
+        """Load trimmed signing settings from config entry data or options."""
+        return cls(
+            hash_sign_key=str(data.get(CONF_HASH_SIGN_KEY) or "").strip(),
+            sign_key_id=str(data.get(CONF_SIGN_KEY_ID) or "").strip(),
+            gateway_id=str(data.get(CONF_SIGN_KEY_GATEWAY_ID) or "").strip(),
+        )
+
+    @property
+    def enabled(self) -> bool:
+        """Return True when both signing key fields are configured."""
+        return bool(self.hash_sign_key and self.sign_key_id)
+
+    def allows_gateway(self, bridge_id: str) -> bool:
+        """Return True when the stored key may sign commands for bridge_id."""
+        return not self.gateway_id or bridge_id == self.gateway_id
+
+
+def build_setstate_payload(
+    home_id: str,
+    timezone: str,
+    modules: list[dict[str, Any]],
+    *,
+    app_type: str = VELUX_APP_TYPE,
+    app_version: str = VELUX_APP_VERSION,
+) -> dict[str, Any]:
+    """Build the JSON body for a VELUX syncapi/v1/setstate request."""
+    return {
+        "app_type": app_type,
+        "app_version": app_version,
+        "home": {
+            "id": home_id,
+            "timezone": timezone,
+            "modules": modules,
+        },
+    }
 
 
 def decode_hash_sign_key(hash_sign_key_b64: str) -> bytes:

@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
-from collections.abc import AsyncIterator, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from json import JSONDecodeError
 from typing import Any
@@ -31,14 +32,16 @@ from .const import (
     CONF_REFRESH_TOKEN,
     CONF_TOKEN_EXPIRES_AT,
     CONTROLLED_OPENERS_OPTIONS,
+    DEFAULT_TIMEOUT,
     GETCONFIGS_ENDPOINT,
     LOGGER,
     SETCONFIGS_ENDPOINT,
+    SETSTATE_SYNC_ENDPOINT,
     VELUX_API_URL,
     VELUX_APP_VERSION,
 )
 from .realtime import async_iter_events
-from .signing import retrieve_key_error
+from .signing import build_setstate_payload, retrieve_key_error
 
 # Work around pyatmo 9.4.0 until https://github.com/jabesq-org/pyatmo/pull/564 is released.
 ScheduleType._value2member_map_.setdefault("algo", ScheduleType.AUTO)
@@ -46,8 +49,8 @@ ScheduleType._value2member_map_.setdefault("algo", ScheduleType.AUTO)
 DEFAULT_CLIENT_ID = "5931426da127d981e76bdd3f"
 DEFAULT_CLIENT_SECRET = "6ae2d89d15e767ae5c56b456b452d319"
 DEFAULT_SCOPE = "velux_scopes"
-DEFAULT_TIMEOUT = 10.0
 DEFAULT_USER_PREFIX = "velux"
+CONFIGS_REFRESH_INTERVAL = 900.0
 
 
 class VeluxActiveError(Exception):
@@ -60,6 +63,69 @@ class VeluxActiveCannotConnect(VeluxActiveError):
 
 class VeluxActiveInvalidAuth(VeluxActiveError):
     """Raised when credentials are invalid."""
+
+
+class SyncSetstateError(VeluxActiveError):
+    """Raised when a syncapi/v1/setstate response reports an HTTP, JSON, or API error."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        api_response: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.api_response = api_response or {}
+
+
+async def async_send_sync_setstate(
+    session: aiohttp.ClientSession,
+    access_token_getter: Callable[[], Awaitable[str]],
+    home_id: str,
+    timezone: str,
+    modules: list[dict[str, Any]],
+    *,
+    action: str = "Command",
+    timeout: float = DEFAULT_TIMEOUT,
+) -> dict[str, Any]:
+    """POST a VELUX syncapi/v1/setstate request and validate the response."""
+    payload = build_setstate_payload(home_id, timezone, modules)
+    access_token = await access_token_getter()
+    async with session.post(
+        f"{VELUX_API_URL}{SETSTATE_SYNC_ENDPOINT}",
+        json=payload,
+        headers={
+            "Authorization": f"Bearer {access_token}",
+            "Content-Type": "application/json",
+        },
+        timeout=aiohttp.ClientTimeout(total=timeout),
+    ) as response:
+        text = await response.text()
+
+    if not response.ok:
+        try:
+            error: Any = json.loads(text)
+        except JSONDecodeError:
+            error = text.strip()[:200] or None
+        detail = f": {error}" if error is not None else ""
+        raise SyncSetstateError(f"{action} failed (HTTP {response.status}){detail}")
+    if not text.strip():
+        raise SyncSetstateError(
+            f"{action} returned empty response (status {response.status})"
+        )
+    try:
+        result = json.loads(text)
+    except JSONDecodeError as err:
+        raise SyncSetstateError(f"{action} returned an invalid JSON response") from err
+    if not isinstance(result, dict) or not isinstance(result.get("body", {}), dict):
+        raise SyncSetstateError(f"{action} returned an invalid response")
+    api_errors = result.get("body", {}).get("errors", [])
+    if api_errors:
+        raise SyncSetstateError(
+            f"{action} errors: {api_errors}",
+            api_response=result,
+        )
+    return result
 
 
 @dataclass(slots=True)
@@ -133,6 +199,7 @@ class VeluxActiveAuth(AbstractAsyncAuth):
         self._token_updated = token_updated
         self._tokens: OAuthTokens | None = initial_tokens
         self._command_response_received = command_response_received
+        self._token_lock = asyncio.Lock()
 
     async def async_get_access_token(self) -> str:
         if (
@@ -142,18 +209,26 @@ class VeluxActiveAuth(AbstractAsyncAuth):
         ):
             return self._tokens.access_token
 
-        if self._tokens and self._tokens.refresh_token:
-            try:
-                await self.async_refresh()
-            except VeluxActiveInvalidAuth:
+        async with self._token_lock:
+            if (
+                self._tokens
+                and self._tokens.access_token
+                and self._is_token_valid(self._tokens)
+            ):
+                return self._tokens.access_token
+
+            if self._tokens and self._tokens.refresh_token:
+                try:
+                    await self.async_refresh()
+                except VeluxActiveInvalidAuth:
+                    await self.async_login()
+            else:
                 await self.async_login()
-        else:
-            await self.async_login()
 
-        if self._tokens is None:
-            raise VeluxActiveInvalidAuth("No access token available")
+            if self._tokens is None:
+                raise VeluxActiveInvalidAuth("No access token available")
 
-        return self._tokens.access_token
+            return self._tokens.access_token
 
     async def async_login(self) -> OAuthTokens:
         return await self._async_request_tokens(
@@ -293,6 +368,11 @@ class VeluxActiveAuth(AbstractAsyncAuth):
         raise VeluxActiveCannotConnect(error or f"Authentication failed with {status}")
 
 
+def is_gateway_module(module: Any) -> bool:
+    """Return True when a pyatmo module represents an NXG VELUX gateway."""
+    return type(module).__name__ == "NXG"
+
+
 def _is_cover_module(module: Any) -> bool:
     """Return True for any module that supports position control.
 
@@ -338,7 +418,13 @@ class VeluxActiveClient:
         )
         self._account = AsyncAccount(self._auth)
         self._controlled_openers_by_home: dict[str, dict[str, dict[str, str]]] = {}
+        self._configs_fetched_at: dict[str, float] = {}
+        self._configs_generation: dict[str, int] = {}
         self._realtime_timestamps: dict[tuple[str, str], int] = {}
+
+    async def async_get_access_token(self) -> str:
+        """Return a valid OAuth access token for sync API requests."""
+        return await self._auth.async_get_access_token()
 
     def handle_command_response(self, response: Mapping[str, Any]) -> None:
         """Forward command errors to the coordinator when one is attached."""
@@ -469,11 +555,13 @@ class VeluxActiveClient:
                 },
             },
         )
+        self._configs_generation[home_id] = self._configs_generation.get(home_id, 0) + 1
         self._controlled_openers_by_home.setdefault(home_id, {})[module_id] = {
             "home_id": home_id,
             "bridge": bridge_id,
             "controlled_openers": controlled_openers,
         }
+        self._configs_fetched_at[home_id] = time.monotonic()
 
     async def _async_sync_api_request(
         self,
@@ -635,7 +723,12 @@ class VeluxActiveClient:
             for module in sensor_modules.values()
             if module.get("type") == "NXS" and module.get("home_id")
         }
+        now = time.monotonic()
         for home_id in sorted(nxs_home_ids):
+            fetched_at = self._configs_fetched_at.get(home_id)
+            if fetched_at is not None and now - fetched_at < CONFIGS_REFRESH_INTERVAL:
+                continue
+            generation = self._configs_generation.get(home_id, 0)
             try:
                 raw_configs = await self.async_get_configs(home_id)
             except VeluxActiveCannotConnect as err:
@@ -646,9 +739,12 @@ class VeluxActiveClient:
                     err,
                 )
             else:
+                if self._configs_generation.get(home_id, 0) != generation:
+                    continue
                 self._controlled_openers_by_home[home_id] = _extract_controlled_openers(
                     home_id, raw_configs
                 )
+                self._configs_fetched_at[home_id] = time.monotonic()
 
         controlled_openers = {
             module_id: dict(config)
@@ -690,7 +786,7 @@ def _extract_gateway_connectivity(
     for home_id, home in homes.items():
         raw_status = raw_status_by_home_id.get(home_id, {})
         for gateway_id, module in home.modules.items():
-            if type(module).__name__ != "NXG":
+            if not is_gateway_module(module):
                 continue
             connectivity[gateway_id] = gateway_reachable(raw_status, gateway_id)
 
@@ -708,7 +804,7 @@ def _extract_gateway_status(
         gateway_ids = {
             module_id
             for module_id, module in home.modules.items()
-            if type(module).__name__ == "NXG"
+            if is_gateway_module(module)
         }
         raw_home = _raw_status_home(raw_status_by_home_id.get(home_id, {}))
         for raw_module in raw_home.get("modules") or []:

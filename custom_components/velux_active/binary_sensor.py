@@ -23,14 +23,11 @@ async def async_setup_entry(
 ) -> None:
     """Set up binary sensors for each VELUX gateway."""
     coordinator = entry.runtime_data
-    async_add_entities(
-        VeluxGatewayConnectivityBinarySensor(coordinator, gateway_id)
-        for gateway_id in coordinator.data.gateway_connectivity
-    )
-    async_add_entities(
-        VeluxGatewayRainBinarySensor(coordinator, gateway_id)
-        for gateway_id in coordinator.data.gateway_connectivity
-    )
+    entities: list[BinarySensorEntity] = []
+    for gateway_id in coordinator.data.gateway_connectivity:
+        entities.append(VeluxGatewayConnectivityBinarySensor(coordinator, gateway_id))
+        entities.append(VeluxGatewayRainBinarySensor(coordinator, gateway_id))
+    async_add_entities(entities)
 
 
 class VeluxGatewayConnectivityBinarySensor(

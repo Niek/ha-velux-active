@@ -7,11 +7,11 @@ and nonce behaviour can be unit-tested standalone (see tests/test_batch.py).
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import time
+from contextlib import suppress
 
-from .const import VELUX_API_URL, VELUX_APP_TYPE, VELUX_APP_VERSION
+from .api import SyncSetstateError, async_send_sync_setstate
 from .signing import allocate_nonces, build_signed_modules
 
 _LOGGER = logging.getLogger(__name__)
@@ -79,6 +79,25 @@ class BatchCommandManager:
 
         return future
 
+    async def async_cancel(self) -> None:
+        """Cancel any pending batch task and fail unresolved queued futures."""
+        cancel_error = BatchCommandError(
+            "Signed setstate cancelled: integration unloaded"
+        )
+        for cmd in self._pending:
+            future = cmd["future"]
+            if not future.done():
+                future.set_exception(cancel_error)
+        self._pending.clear()
+
+        task = self._task
+        self._task = None
+        if task is None or task.done():
+            return
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+
     async def _fire_after_delay(self) -> None:
         """Wait briefly for more commands, then send. Loop so commands queued
         while a send is in flight are not stranded with an unresolved future."""
@@ -90,10 +109,14 @@ class BatchCommandManager:
         if not self._pending:
             return
 
-        # Deduplicate by module ID — keep only the latest command per window.
+        # Deduplicate by module ID — keep only the latest target position per
+        # window, while retaining all pending futures so superseded callers
+        # still resolve when the batch finishes.
         seen: dict[str, dict] = {}
+        futures: list[asyncio.Future] = []
         for cmd in self._pending:
             seen[cmd["id"]] = cmd
+            futures.append(cmd["future"])
         commands = list(seen.values())
         self._pending.clear()
 
@@ -115,67 +138,44 @@ class BatchCommandManager:
             self._last_ts = timestamp
             self._last_nonce = base_nonce + len(commands) - 1
 
-            payload = {
-                "app_type": VELUX_APP_TYPE,
-                "app_version": VELUX_APP_VERSION,
-                "home": {
-                    "id": self._home_id,
-                    "timezone": self._timezone,
-                    "modules": modules,
-                },
-            }
             _LOGGER.debug(
                 "Sending batched setstate for %d window(s) at timestamp %d",
                 len(modules),
                 timestamp,
             )
 
-            access_token = await self._access_token_getter()
-            async with self._session.post(
-                f"{VELUX_API_URL}/syncapi/v1/setstate",
-                json=payload,
-                headers={
-                    "Authorization": f"Bearer {access_token}",
-                    "Content-Type": "application/json",
-                },
-            ) as response:
-                text = await response.text()
-                if not text.strip():
-                    error = BatchCommandError(
-                        f"Empty response from API (status {response.status}) "
-                        "— possibly rate limited or token expired"
-                    )
-                elif not response.ok:
-                    error = BatchCommandError(f"Signed setstate failed: {text}")
-                else:
-                    api_response = json.loads(text)
-                    api_errors = api_response.get("body", {}).get("errors", [])
-                    if api_errors:
-                        error = BatchCommandError(
-                            f"Signed setstate errors: {api_errors}",
-                            api_response=api_response,
-                        )
+            await async_send_sync_setstate(
+                self._session,
+                self._access_token_getter,
+                self._home_id,
+                self._timezone,
+                modules,
+                action="Signed setstate",
+            )
+        except asyncio.CancelledError:
+            cancel_error = BatchCommandError(
+                "Signed setstate cancelled: integration unloaded"
+            )
+            for future in futures:
+                if not future.done():
+                    future.set_exception(cancel_error)
+            raise
+        except SyncSetstateError as err:
+            error = BatchCommandError(str(err), api_response=err.api_response)
+        except TimeoutError:
+            error = BatchCommandError(
+                "Signed setstate timed out waiting for the VELUX service"
+            )
         except Exception as err:
             error = (
                 err
                 if isinstance(err, BatchCommandError)
-                else BatchCommandError(str(err))
+                else BatchCommandError(str(err) or type(err).__name__)
             )
 
-        for cmd in commands:
-            future = cmd["future"]
+        for future in futures:
             if not future.done():
                 if error:
                     future.set_exception(error)
                 else:
                     future.set_result(None)
-
-
-# One batch manager per config entry (shared across all window entities).
-_batch_managers: dict[str, BatchCommandManager] = {}
-
-
-def get_batch_manager(entry_id: str) -> BatchCommandManager:
-    if entry_id not in _batch_managers:
-        _batch_managers[entry_id] = BatchCommandManager()
-    return _batch_managers[entry_id]

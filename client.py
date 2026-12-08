@@ -18,24 +18,24 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import base64
 import json
 import os
 import sys
 import time
+import types
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent
 VELUX_ACTIVE_SRC = ROOT / "custom_components" / "velux_active"
-if str(VELUX_ACTIVE_SRC) not in sys.path:
-    sys.path.insert(0, str(VELUX_ACTIVE_SRC))
+if "velux_active" not in sys.modules:
+    _pkg = types.ModuleType("velux_active")
+    _pkg.__path__ = [str(VELUX_ACTIVE_SRC)]
+    sys.modules["velux_active"] = _pkg
 
 import aiohttp
 import pyatmo
-from connectivity import gateway_reachable
-from pairing import SigningKey, retrieve_signing_key
 from pyatmo.const import (
     AUTH_REQ_ENDPOINT,
     DEFAULT_BASE_URL,
@@ -44,32 +44,39 @@ from pyatmo.const import (
     HOME,
     SETSTATE_ENDPOINT,
 )
-from pyatmo.enums import ScheduleType
 from pyatmo.exceptions import NoDeviceError
 from pyatmo.helpers import extract_raw_data
 from pyatmo.modules.device_types import DeviceType
-from realtime import async_iter_events
-from signing import (
+from velux_active.api import (
+    BATTERY_MODULE_TYPES,
+    DEFAULT_CLIENT_ID,
+    DEFAULT_CLIENT_SECRET,
+    DEFAULT_SCOPE,
+    DEFAULT_USER_PREFIX,
+)
+from velux_active.connectivity import gateway_reachable
+from velux_active.const import (
+    CONTROLLED_OPENERS_OPTIONS,
+    DEFAULT_TIMEOUT,
+    VELUX_API_URL,
+    VELUX_APP_TYPE,
+    VELUX_APP_VERSION,
+)
+from velux_active.pairing import SigningKey, retrieve_signing_key
+from velux_active.realtime import async_iter_events
+from velux_active.signing import (
     allocate_nonces,
+    build_setstate_payload,
     build_signed_modules,
+    decode_hash_sign_key,
     resolve_bridge_id,
     retrieve_key_error,
 )
 
-# Work around pyatmo 9.4.0 until https://github.com/jabesq-org/pyatmo/pull/564 is released.
-ScheduleType._value2member_map_.setdefault("algo", ScheduleType.AUTO)
-
-DEFAULT_CLIENT_ID = "5931426da127d981e76bdd3f"
-DEFAULT_CLIENT_SECRET = "6ae2d89d15e767ae5c56b456b452d319"
-DEFAULT_APP_VERSION = "791304000"
-DEFAULT_USER_PREFIX = "velux"
-DEFAULT_SCOPE = "velux_scopes"
-DEFAULT_TIMEOUT = 10.0
-DEFAULT_SYNC_BASE_URL = "https://app.velux-active.com"
-DEFAULT_APP_TYPE = "app_velux"
+DEFAULT_APP_VERSION = VELUX_APP_VERSION
+DEFAULT_SYNC_BASE_URL = VELUX_API_URL
+DEFAULT_APP_TYPE = VELUX_APP_TYPE
 DEFAULT_TIMEZONE = "UTC"
-BATTERY_MODULE_TYPES = frozenset({"NXS", "NXD"})
-CONTROLLED_OPENERS_OPTIONS = ("windows", "external_covers")
 ROOM_MEASUREMENT_KEYS = (
     "temperature",
     "co2",
@@ -1127,15 +1134,13 @@ def build_sync_setstate_payload(
 ) -> dict[str, Any]:
     """Build the VELUX app sync setstate payload."""
 
-    return {
-        "app_type": DEFAULT_APP_TYPE,
-        "app_version": args.app_version,
-        "home": {
-            "id": home_id,
-            "timezone": args.timezone,
-            "modules": modules,
-        },
-    }
+    return build_setstate_payload(
+        home_id,
+        args.timezone,
+        modules,
+        app_type=DEFAULT_APP_TYPE,
+        app_version=args.app_version,
+    )
 
 
 def require_signing_args(args: argparse.Namespace) -> None:
@@ -1486,17 +1491,9 @@ def serialize_signing_key(
         "sign_key_id": key.sign_key_id,
         "hash_sign_key": key.hash_sign_key,
     }
-    add_if_present(data, "key_id", decode_urlsafe_b64(key.sign_key_id).hex())
-    add_if_present(data, "key_value", decode_urlsafe_b64(key.hash_sign_key).hex())
+    add_if_present(data, "key_id", decode_hash_sign_key(key.sign_key_id).hex())
+    add_if_present(data, "key_value", decode_hash_sign_key(key.hash_sign_key).hex())
     return data
-
-
-def decode_urlsafe_b64(value: str) -> bytes:
-    """Decode URL-safe Base64 text."""
-
-    normalized = value.strip().replace("-", "+").replace("_", "/")
-    normalized += "=" * (-len(normalized) % 4)
-    return base64.b64decode(normalized, validate=True)
 
 
 def add_if_present(data: dict[str, Any], key: str, value: Any) -> None:

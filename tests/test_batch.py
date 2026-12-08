@@ -2,8 +2,10 @@
 
 import asyncio
 
+import aiohttp
 import pytest
 from velux_active import batch
+from velux_active.const import DEFAULT_TIMEOUT
 
 KEY = "AAAAAAAAAAAAAAAAAAAAAA=="
 
@@ -27,10 +29,12 @@ class _Resp:
 class _Session:
     def __init__(self, resp=None):
         self.payloads = []
+        self.timeouts = []
         self._resp = resp or _Resp()
 
-    def post(self, url, json=None, headers=None):
+    def post(self, url, json=None, headers=None, timeout=None):
         self.payloads.append(json)
+        self.timeouts.append(timeout)
         return self._resp
 
 
@@ -111,4 +115,54 @@ async def test_invalid_signing_key_resolves_future_instead_of_hanging():
         timezone="UTC",
     )
     with pytest.raises(batch.BatchCommandError):
+        await asyncio.wait_for(m.queue("m1", 100), timeout=2)
+
+
+async def test_duplicate_module_command_resolves_superseded_future():
+    session = _Session()
+    m = _mgr(session, _token)
+    f1 = m.queue("m1", 100)
+    f2 = m.queue("m1", 50)
+    await asyncio.wait_for(asyncio.gather(f1, f2), timeout=2)
+    assert len(session.payloads) == 1
+    assert session.payloads[0]["home"]["modules"][0]["target_position"] == 50
+    assert isinstance(session.timeouts[0], aiohttp.ClientTimeout)
+    assert session.timeouts[0].total == DEFAULT_TIMEOUT
+
+
+async def test_async_cancel_fails_pending_futures_and_cancels_task():
+    session = _Session()
+    m = _mgr(session, _token)
+    future = m.queue("m1", 100)
+    await m.async_cancel()
+    with pytest.raises(batch.BatchCommandError, match="integration unloaded"):
+        await future
+    assert m._task is None
+    assert session.payloads == []
+
+
+async def test_async_cancel_fails_inflight_batch_futures():
+    session = _Session()
+    in_flight = asyncio.Event()
+    gate = asyncio.Event()
+
+    async def slow_token():
+        in_flight.set()
+        await gate.wait()
+        return "tok"
+
+    m = _mgr(session, slow_token)
+    future = m.queue("m1", 100)
+    await asyncio.wait_for(in_flight.wait(), timeout=2)
+    await m.async_cancel()
+    with pytest.raises(batch.BatchCommandError, match="integration unloaded"):
+        await future
+
+
+async def test_timeout_error_has_readable_message():
+    async def timed_out_token():
+        raise TimeoutError()
+
+    m = _mgr(_Session(), timed_out_token)
+    with pytest.raises(batch.BatchCommandError, match="timed out"):
         await asyncio.wait_for(m.queue("m1", 100), timeout=2)

@@ -152,3 +152,21 @@ async def test_options_flow_returns_automatically_retrieved_keys():
             "sign_key_gateway_id": "gateway1",
         },
     }
+
+
+async def test_options_skip_clears_gateway_binding():
+    flow = config_flow.VeluxActiveOptionsFlow()
+
+    result = await flow.async_step_init(
+        {"pairing_method": config_flow.PAIRING_METHOD_SKIP}
+    )
+
+    assert result == {
+        "type": "create_entry",
+        "title": "",
+        "data": {
+            "hash_sign_key": "",
+            "sign_key_id": "",
+            "sign_key_gateway_id": "",
+        },
+    }

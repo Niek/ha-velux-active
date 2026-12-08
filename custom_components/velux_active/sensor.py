@@ -28,7 +28,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import CONTROL_URL, DOMAIN, MANUFACTURER
 from .coordinator import VeluxActiveConfigEntry, VeluxActiveDataUpdateCoordinator
-from .entity import gateway_device_info
+from .entity import gateway_device_info, sensor_module_device_info
 
 FOOT_CANDLES_TO_LUX = 10.764
 
@@ -121,11 +121,6 @@ ROOM_SENSORS: tuple[VeluxRoomSensorDescription, ...] = (
         value_fn=lambda room: room.get("air_quality"),
     ),
 )
-
-MODULE_MODELS = {
-    "NXS": "Indoor Climate Sensor",
-    "NXD": "Departure Switch",
-}
 
 BATTERY_STATE_OPTIONS = ["full", "high", "medium", "low", "very_low"]
 RF_STATE_OPTIONS = ["full", "high", "medium", "low", "very_low"]
@@ -384,7 +379,7 @@ class VeluxModuleBatterySensor(
     @property
     def device_info(self) -> DeviceInfo:
         """Return device info for the physical sensor module."""
-        return _module_device_info(self._module_id, self._module)
+        return sensor_module_device_info(self._module_id, self._module)
 
     @property
     def native_value(self) -> int | None:
@@ -408,10 +403,10 @@ class VeluxModuleBatterySensor(
         )
 
 
-class VeluxModuleDiagnosticSensor(
+class _VeluxDiagnosticSensor(
     CoordinatorEntity[VeluxActiveDataUpdateCoordinator], SensorEntity
 ):
-    """An opt-in diagnostic sensor for a battery-powered VELUX module."""
+    """Shared base for opt-in VELUX diagnostic sensors."""
 
     _attr_has_entity_name = True
     entity_description: VeluxDiagnosticSensorDescription
@@ -419,86 +414,57 @@ class VeluxModuleDiagnosticSensor(
     def __init__(
         self,
         coordinator: VeluxActiveDataUpdateCoordinator,
-        module_id: str,
+        target_id: str,
         description: VeluxDiagnosticSensorDescription,
     ) -> None:
-        """Initialize the module diagnostic sensor."""
+        """Initialize the diagnostic sensor."""
         super().__init__(coordinator)
         self.entity_description = description
-        self._module_id = module_id
-        self._attr_unique_id = f"{module_id}_{description.key}"
+        self._target_id = target_id
+        self._attr_unique_id = f"{target_id}_{description.key}"
 
     @property
-    def _module(self) -> dict[str, Any]:
+    def _source_data(self) -> dict[str, Any]:
+        """Return the raw status mapping backing this diagnostic sensor."""
+        raise NotImplementedError
+
+    @property
+    def native_value(self) -> Any:
+        """Return the converted diagnostic value."""
+        return _diagnostic_value(self.entity_description, self._source_data)
+
+    @property
+    def available(self) -> bool:
+        """Return whether the diagnostic field is present in current data."""
+        return (
+            super().available
+            and self.entity_description.source_key in self._source_data
+        )
+
+
+class VeluxModuleDiagnosticSensor(_VeluxDiagnosticSensor):
+    """An opt-in diagnostic sensor for a battery-powered VELUX module."""
+
+    @property
+    def _source_data(self) -> dict[str, Any]:
         """Return the latest module data for this sensor."""
-        return self.coordinator.data.sensor_modules.get(self._module_id, {})
+        return self.coordinator.data.sensor_modules.get(self._target_id, {})
 
     @property
     def device_info(self) -> DeviceInfo:
         """Attach to the physical sensor module."""
-        return _module_device_info(self._module_id, self._module)
-
-    @property
-    def native_value(self) -> Any:
-        """Return the converted diagnostic value."""
-        return _diagnostic_value(self.entity_description, self._module)
-
-    @property
-    def available(self) -> bool:
-        """Return whether the diagnostic field is present in current data."""
-        return super().available and self.entity_description.source_key in self._module
+        return sensor_module_device_info(self._target_id, self._source_data)
 
 
-class VeluxGatewayDiagnosticSensor(
-    CoordinatorEntity[VeluxActiveDataUpdateCoordinator], SensorEntity
-):
+class VeluxGatewayDiagnosticSensor(_VeluxDiagnosticSensor):
     """An opt-in diagnostic sensor for a VELUX gateway."""
 
-    _attr_has_entity_name = True
-    entity_description: VeluxDiagnosticSensorDescription
-
-    def __init__(
-        self,
-        coordinator: VeluxActiveDataUpdateCoordinator,
-        gateway_id: str,
-        description: VeluxDiagnosticSensorDescription,
-    ) -> None:
-        """Initialize the gateway diagnostic sensor."""
-        super().__init__(coordinator)
-        self.entity_description = description
-        self._gateway_id = gateway_id
-        self._attr_unique_id = f"{gateway_id}_{description.key}"
-
     @property
-    def _gateway(self) -> dict[str, Any]:
+    def _source_data(self) -> dict[str, Any]:
         """Return the latest raw gateway status."""
-        return self.coordinator.data.gateway_status.get(self._gateway_id, {})
+        return self.coordinator.data.gateway_status.get(self._target_id, {})
 
     @property
     def device_info(self) -> DeviceInfo:
         """Attach to the gateway device."""
-        return gateway_device_info(self._gateway_id)
-
-    @property
-    def native_value(self) -> Any:
-        """Return the converted diagnostic value."""
-        return _diagnostic_value(self.entity_description, self._gateway)
-
-    @property
-    def available(self) -> bool:
-        """Return whether the diagnostic field is present in current data."""
-        return super().available and self.entity_description.source_key in self._gateway
-
-
-def _module_device_info(module_id: str, module: dict[str, Any]) -> DeviceInfo:
-    """Return HA device metadata for a physical VELUX sensor module."""
-    firmware_revision = module.get("firmware_revision")
-    return DeviceInfo(
-        configuration_url=CONTROL_URL,
-        identifiers={(DOMAIN, module_id)},
-        manufacturer=MANUFACTURER,
-        model=MODULE_MODELS.get(module.get("type"), "Sensor Module"),
-        name=module.get("name") or module_id,
-        suggested_area=module.get("room_name"),
-        sw_version=str(firmware_revision) if firmware_revision is not None else None,
-    )
+        return gateway_device_info(self._target_id)

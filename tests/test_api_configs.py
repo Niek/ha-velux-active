@@ -1,10 +1,13 @@
 """Tests for VELUX controlled opener configuration requests."""
 
+import asyncio
 import json
 from unittest.mock import AsyncMock
 
 import pytest
+from velux_active import api
 from velux_active.api import (
+    CONFIGS_REFRESH_INTERVAL,
     VeluxActiveCannotConnect,
     VeluxActiveClient,
     _extract_controlled_openers,
@@ -82,6 +85,8 @@ def _client_for_update(configs):
     client = object.__new__(VeluxActiveClient)
     client._account = FakeAccount()
     client._controlled_openers_by_home = {}
+    client._configs_fetched_at = {}
+    client._configs_generation = {}
     client.async_get_raw_homestatus = AsyncMock(
         return_value={
             "status": "ok",
@@ -226,3 +231,72 @@ async def test_set_controlled_openers_rejects_product_level_error():
         await client.async_set_controlled_openers(
             "home1", "sensor1", "gateway1", "windows"
         )
+
+
+async def test_async_update_throttles_getconfigs_until_interval_elapses(monkeypatch):
+    configs = {
+        "status": "ok",
+        "body": {
+            "home": {
+                "modules": [
+                    {
+                        "id": "sensor1",
+                        "bridge": "gateway1",
+                        "controlled_openers": "windows",
+                    }
+                ]
+            }
+        },
+    }
+    now = 1000.0
+    monkeypatch.setattr(api.time, "monotonic", lambda: now)
+    client = _client_for_update(configs)
+
+    await client.async_update()
+    assert client.async_get_configs.await_count == 1
+
+    now += CONFIGS_REFRESH_INTERVAL - 1
+    data = await client.async_update()
+    assert client.async_get_configs.await_count == 1
+    assert data.controlled_openers["sensor1"]["controlled_openers"] == "windows"
+
+    now += 1
+    await client.async_update()
+    assert client.async_get_configs.await_count == 2
+
+
+async def test_async_update_drops_stale_getconfigs_after_write():
+    started = asyncio.Event()
+    release = asyncio.Event()
+    client = _client_for_update({})
+    client._async_sync_api_request = AsyncMock(return_value={"status": "ok"})
+
+    async def slow_get_configs(home_id):
+        started.set()
+        await release.wait()
+        return {
+            "status": "ok",
+            "body": {
+                "home": {
+                    "modules": [
+                        {
+                            "id": "sensor1",
+                            "bridge": "gateway1",
+                            "controlled_openers": "windows",
+                        }
+                    ]
+                }
+            },
+        }
+
+    client.async_get_configs = slow_get_configs
+    update_task = asyncio.create_task(client.async_update())
+    await started.wait()
+
+    await client.async_set_controlled_openers(
+        "home1", "sensor1", "gateway1", "external_covers"
+    )
+    release.set()
+    data = await update_task
+
+    assert data.controlled_openers["sensor1"]["controlled_openers"] == "external_covers"

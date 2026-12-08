@@ -8,8 +8,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import OAuthTokens, VeluxActiveClient
-from .const import CONF_HASH_SIGN_KEY, CONF_SIGN_KEY_ID
 from .coordinator import VeluxActiveDataUpdateCoordinator
+from .signing import SigningConfig
 
 type VeluxActiveConfigEntry = ConfigEntry[VeluxActiveDataUpdateCoordinator]
 
@@ -75,12 +75,9 @@ async def async_setup_entry(
     return True
 
 
-def _entry_signing_keys(entry: VeluxActiveConfigEntry) -> tuple[str, str]:
-    """Return signing keys from options if present, otherwise entry data."""
-    return (
-        entry.options.get(CONF_HASH_SIGN_KEY, entry.data.get(CONF_HASH_SIGN_KEY, "")),
-        entry.options.get(CONF_SIGN_KEY_ID, entry.data.get(CONF_SIGN_KEY_ID, "")),
-    )
+def _entry_signing_keys(entry: VeluxActiveConfigEntry) -> SigningConfig:
+    """Return signing config from options if present, otherwise entry data."""
+    return SigningConfig.from_mapping({**entry.data, **entry.options})
 
 
 async def async_unload_entry(
@@ -90,5 +87,5 @@ async def async_unload_entry(
     """Unload a config entry."""
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
-        await entry.runtime_data.async_stop_realtime()
+        await entry.runtime_data.async_stop_tasks()
     return unload_ok

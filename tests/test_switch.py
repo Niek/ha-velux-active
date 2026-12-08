@@ -121,7 +121,7 @@ async def test_silent_switch_connection_timeout_does_not_report_success():
         session=session, config=SimpleNamespace(time_zone="Europe/Amsterdam")
     )
     coordinator.client = SimpleNamespace(
-        _auth=SimpleNamespace(async_get_access_token=AsyncMock(return_value="token"))
+        async_get_access_token=AsyncMock(return_value="token")
     )
     entity = switch.VeluxSilentModeSwitch(coordinator, "shutter1")
     entity.async_write_ha_state = Mock()

@@ -12,15 +12,14 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import CONTROL_URL, DOMAIN, MANUFACTURER
+from .api import is_gateway_module
 from .coordinator import VeluxActiveConfigEntry, VeluxActiveDataUpdateCoordinator
-from .entity import async_post_setstate, gateway_device_info
-
-MODULE_MODELS = {
-    "NXO": "Opening",
-    "NXS": "Indoor Climate Sensor",
-    "NXD": "Departure Switch",
-}
+from .entity import (
+    MODULE_MODELS,
+    async_post_setstate,
+    gateway_device_info,
+    module_device_info,
+)
 
 
 async def async_setup_entry(
@@ -72,7 +71,7 @@ def _identifiable_module_type(
     module: Any,
 ) -> str | None:
     """Return the supported VELUX module type, if known."""
-    if type(module).__name__ == "NXG":
+    if is_gateway_module(module):
         return "NXG"
     if module_id in coordinator.data.covers:
         return "NXO"
@@ -125,15 +124,20 @@ class VeluxIdentifyButton(
                 (getattr(module, "velux_type", None) or model).replace("_", " ").title()
             )
 
-        return DeviceInfo(
-            configuration_url=CONTROL_URL,
-            identifiers={(DOMAIN, self._module_id)},
-            manufacturer=MANUFACTURER,
+        suggested_area = raw_module.get("room_name")
+        if suggested_area is None and module is not None:
+            room_id = getattr(module, "room_id", None)
+            home = self.coordinator.data.homes.get(self._home_id)
+            room = home.rooms.get(room_id) if home is not None and room_id else None
+            suggested_area = room.name if room is not None else None
+
+        return module_device_info(
+            self._module_id,
             model=model,
-            name=getattr(module, "name", None)
-            or raw_module.get("name")
-            or self._module_id,
-            sw_version=str(getattr(module, "firmware_revision", "")) or None,
+            name=getattr(module, "name", None) or raw_module.get("name"),
+            suggested_area=suggested_area,
+            firmware_revision=getattr(module, "firmware_revision", None)
+            or raw_module.get("firmware_revision"),
         )
 
     @property

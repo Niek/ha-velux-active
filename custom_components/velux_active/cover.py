@@ -20,14 +20,10 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from pyatmo.exceptions import ApiError
 
 from .api import VeluxActiveCannotConnect, VeluxActiveInvalidAuth
-from .batch import BatchCommandError, get_batch_manager
-from .const import (
-    CONF_HASH_SIGN_KEY,
-    CONF_SIGN_KEY_GATEWAY_ID,
-    CONF_SIGN_KEY_ID,
-)
+from .batch import BatchCommandError
 from .coordinator import VeluxActiveConfigEntry
 from .entity import VeluxActiveEntity
+from .signing import SigningConfig
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -96,20 +92,14 @@ class VeluxActiveCover(VeluxActiveEntity, CoverEntity):
         self._gateway_stop_sequence = 0
         self._is_window_device: bool = _module_is_window(module_id, self.module)
 
-        entry_data = coordinator.config_entry.data
-        self._hash_sign_key: str = entry_data.get(CONF_HASH_SIGN_KEY, "").strip()
-        self._sign_key_id: str = entry_data.get(CONF_SIGN_KEY_ID, "").strip()
-        self._sign_key_gateway_id: str = entry_data.get(
-            CONF_SIGN_KEY_GATEWAY_ID, ""
-        ).strip()
-        self._signing_enabled: bool = bool(self._hash_sign_key and self._sign_key_id)
+        self._signing = SigningConfig.from_mapping(coordinator.config_entry.data)
 
         _LOGGER.debug(
             "Cover entity created: id=%s name=%r is_window=%s signing=%s",
             module_id,
             getattr(self.module, "name", "?"),
             self._is_window_device,
-            self._signing_enabled,
+            self._signing.enabled,
         )
 
     # ------------------------------------------------------------------
@@ -162,7 +152,7 @@ class VeluxActiveCover(VeluxActiveEntity, CoverEntity):
         await self._move_to_ha_position(0)
 
     async def async_stop_cover(self, **kwargs: Any) -> None:
-        if self._is_window_device and self._signing_enabled:
+        if self._is_window_device and self._signing.enabled:
             await self._async_stop_via_bridge()
         else:
             await self._async_run_command(self.module.async_stop, target_position=None)
@@ -175,7 +165,7 @@ class VeluxActiveCover(VeluxActiveEntity, CoverEntity):
     # ------------------------------------------------------------------
 
     async def _move_to_ha_position(self, ha_position: int) -> None:
-        if self._is_window_device and self._signing_enabled:
+        if self._is_window_device and self._signing.enabled:
             home = self._get_home()
             bridge_id = self._get_bridge_id(home) if home is not None else None
             if home is None or bridge_id is None:
@@ -184,21 +174,21 @@ class VeluxActiveCover(VeluxActiveEntity, CoverEntity):
                 )
             # Only one gateway's key is stored; refuse windows on another gateway
             # rather than sign (and batch) them with the wrong key.
-            if self._sign_key_gateway_id and bridge_id != self._sign_key_gateway_id:
+            if not self._signing.allows_gateway(bridge_id):
                 raise HomeAssistantError(
                     f"Window is on gateway {bridge_id}, but signing keys were "
-                    f"paired with gateway {self._sign_key_gateway_id}. Re-pair "
+                    f"paired with gateway {self._signing.gateway_id}. Re-pair "
                     "with this window's gateway to control it."
                 )
 
-            batch = get_batch_manager(self.coordinator.config_entry.entry_id)
+            batch = self.coordinator.batch_manager
             batch.setup(
                 home_id=home.entity_id,
                 bridge_id=bridge_id,
                 session=async_get_clientsession(self.coordinator.hass),
-                access_token_getter=self.coordinator.client._auth.async_get_access_token,
-                hash_sign_key=self._hash_sign_key,
-                sign_key_id=self._sign_key_id,
+                access_token_getter=self.coordinator.client.async_get_access_token,
+                hash_sign_key=self._signing.hash_sign_key,
+                sign_key_id=self._signing.sign_key_id,
                 timezone=self._get_timezone(),
             )
             try:

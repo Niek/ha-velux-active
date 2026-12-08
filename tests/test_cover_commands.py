@@ -209,7 +209,7 @@ def signed_covers(cover, monkeypatch):
         entity = VeluxActiveCover(coordinator, module.entity_id)
         entity.async_write_ha_state = Mock()
         covers.append(entity)
-    monkeypatch.setattr(batch, "_batch_managers", {})
+    coordinator.batch_manager = batch.BatchCommandManager()
     return covers, response
 
 
@@ -249,6 +249,8 @@ async def test_signed_command_gateway_connectivity(
     client = object.__new__(VeluxActiveClient)
     client._account = SimpleNamespace(user="user", homes=coordinator.data.homes)
     client._controlled_openers_by_home = {}
+    client._configs_fetched_at = {}
+    client._configs_generation = {}
     client.async_get_raw_homestatus = AsyncMock(
         return_value={"body": {"home": {"modules": [{"id": "gateway1"}]}}}
     )
