@@ -35,6 +35,11 @@ class CoordinatorEntity(Stub):
 
 
 class FlowBase:
+    def add_suggested_values_to_schema(
+        self, data_schema: Any, suggested_values: Any
+    ) -> Any:
+        return data_schema
+
     def async_show_form(self, **kwargs: Any) -> dict[str, Any]:
         return {"type": "form", **kwargs}
 

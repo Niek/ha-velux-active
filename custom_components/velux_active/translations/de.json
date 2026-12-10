@@ -7,8 +7,9 @@
     },
     "error": {
       "cannot_connect": "Verbindung mit dem Velux Active-Dienst fehlgeschlagen.",
+      "gateway_not_found": "Das VELUX-Gateway konnte im lokalen Netzwerk nicht automatisch gefunden werden. Prüfe, ob die Gateway-LED langsam weiß pulsiert, oder gib unten die lokale IP-Adresse oder den Hostnamen des Gateways ein.",
       "invalid_auth": "Ungültige E-Mail-Adresse oder ungültiges Passwort.",
-      "pairing_failed": "Gateway-Kopplung fehlgeschlagen. Stelle sicher, dass sich Home Assistant und das Gateway im selben Netzwerk befinden. Wenn die Gateway-LED grün blinkt, drücke die Taste am Gateway und versuche erneut, den Schlüssel abzurufen. Wenn die Kopplung weiterhin fehlschlägt, starte das Gateway neu und versuche es erneut.",
+      "pairing_failed": "Gateway-Kopplung fehlgeschlagen. Stelle sicher, dass sich Home Assistant und das Gateway im selben Netzwerk befinden und die Gateway-LED langsam weiß pulsiert. Wenn die LED nicht mehr grün blinkt oder weiß pulsiert, aktiviere unten die Option zum erneuten Senden des Kopplungsbefehls oder starte das Gateway neu.",
       "unknown": "Unerwarteter Fehler."
     },
     "step": {
@@ -44,17 +45,15 @@
       },
       "pair": {
         "data": {
-          "gateway_host": "IP-Adresse oder Hostname des Gateways"
+          "gateway_host": "IP-Adresse oder Hostname des Gateways (optional)",
+          "resend_trigger": "Kopplungsbefehl erneut an das Gateway senden"
         },
-        "description": "Gib die lokale IP-Adresse oder den Hostnamen deines VELUX-Gateways ein und bestätige. Home Assistant fordert anschließend den VELUX-Cloud-Dienst auf, das Gateway in den Kopplungsmodus zu versetzen. Warte, bis die Gateway-LED beginnt grün zu blinken, bevor du die Taste am Gateway drückst.",
         "data_description": {
-          "gateway_host": "Home Assistant muss dieses Gateway während der Kopplung über TCP-Port 25050 erreichen können."
+          "gateway_host": "Leer lassen für die automatische Erkennung per mDNS oder lokale IP-Adresse bzw. Hostnamen eingeben, falls Home Assistant in einem anderen Subnetz/VLAN läuft (TCP-Port 25050).",
+          "resend_trigger": "Aktivieren, wenn die Gateway-LED nicht mehr grün blinkt oder langsam weiß pulsiert."
         },
-        "title": "Gateway-Kopplung starten"
-      },
-      "pair_button": {
-        "description": "Drücke jetzt die Taste am VELUX-Gateway, während die LED grün blinkt. Bestätige anschließend, damit Home Assistant die Signaturschlüssel vom lokalen Gateway abrufen kann.",
-        "title": "Gateway-Kopplung autorisieren"
+        "description": "Home Assistant hat dein VELUX-Gateway in den Kopplungsmodus versetzt.\n\n1. Warte, bis die Gateway-LED grün blinkt.\n2. Drücke kurz die Konfigurationstaste am Gateway.\n3. Warte, bis die LED langsam weiß pulsiert, und bestätige anschließend.",
+        "title": "Mit VELUX-Gateway koppeln"
       },
       "reauth_confirm": {
         "data": {
@@ -67,7 +66,8 @@
   },
   "options": {
     "error": {
-      "pairing_failed": "Gateway-Kopplung fehlgeschlagen. Stelle sicher, dass sich Home Assistant und das Gateway im selben Netzwerk befinden. Wenn die Gateway-LED grün blinkt, drücke die Taste am Gateway und versuche erneut, den Schlüssel abzurufen. Wenn die Kopplung weiterhin fehlschlägt, starte das Gateway neu und versuche es erneut.",
+      "gateway_not_found": "Das VELUX-Gateway konnte im lokalen Netzwerk nicht automatisch gefunden werden. Prüfe, ob die Gateway-LED langsam weiß pulsiert, oder gib unten die lokale IP-Adresse oder den Hostnamen des Gateways ein.",
+      "pairing_failed": "Gateway-Kopplung fehlgeschlagen. Stelle sicher, dass sich Home Assistant und das Gateway im selben Netzwerk befinden und die Gateway-LED langsam weiß pulsiert. Wenn die LED nicht mehr grün blinkt oder weiß pulsiert, aktiviere unten die Option zum erneuten Senden des Kopplungsbefehls oder starte das Gateway neu.",
       "unknown": "Unerwarteter Fehler."
     },
     "step": {
@@ -95,17 +95,15 @@
       },
       "pair": {
         "data": {
-          "gateway_host": "IP-Adresse oder Hostname des Gateways"
+          "gateway_host": "IP-Adresse oder Hostname des Gateways (optional)",
+          "resend_trigger": "Kopplungsbefehl erneut an das Gateway senden"
         },
-        "description": "Gib die lokale IP-Adresse oder den Hostnamen deines VELUX-Gateways ein und bestätige. Home Assistant fordert anschließend den VELUX-Cloud-Dienst auf, das Gateway in den Kopplungsmodus zu versetzen. Warte, bis die Gateway-LED beginnt grün zu blinken, bevor du die Taste am Gateway drückst.",
         "data_description": {
-          "gateway_host": "Home Assistant muss dieses Gateway während der Kopplung über TCP-Port 25050 erreichen können."
+          "gateway_host": "Leer lassen für die automatische Erkennung per mDNS oder lokale IP-Adresse bzw. Hostnamen eingeben, falls Home Assistant in einem anderen Subnetz/VLAN läuft (TCP-Port 25050).",
+          "resend_trigger": "Aktivieren, wenn die Gateway-LED nicht mehr grün blinkt oder langsam weiß pulsiert."
         },
-        "title": "Gateway-Kopplung starten"
-      },
-      "pair_button": {
-        "description": "Drücke jetzt die Taste am VELUX-Gateway, während die LED grün blinkt. Bestätige anschließend, damit Home Assistant die Signaturschlüssel vom lokalen Gateway abrufen kann.",
-        "title": "Gateway-Kopplung autorisieren"
+        "description": "Home Assistant hat dein VELUX-Gateway in den Kopplungsmodus versetzt.\n\n1. Warte, bis die Gateway-LED grün blinkt.\n2. Drücke kurz die Konfigurationstaste am Gateway.\n3. Warte, bis die LED langsam weiß pulsiert, und bestätige anschließend.",
+        "title": "Mit VELUX-Gateway koppeln"
       }
     }
   }

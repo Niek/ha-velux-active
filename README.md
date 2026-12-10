@@ -65,11 +65,10 @@ For Marketplace and HACS installs, updates appear automatically under **Settings
 - You'll need to press the physical button on the gateway.
 
 **Steps:**
-1. Choose **Pair with gateway** during setup (if you have multiple gateways, pick the one to pair).
-2. Enter the gateway's local IP address or hostname and submit. Home Assistant will ask the VELUX cloud to put the gateway into pairing mode.
-3. Wait for the gateway LED to start flashing.
-4. Press the physical button on the gateway.
-5. Submit the next screen in Home Assistant to finish retrieving and storing the signing keys.
+1. Choose **Pair with gateway** during setup (if you have multiple gateways, pick the one to pair). Home Assistant automatically asks the VELUX cloud to put the gateway into pairing mode and discovers it on your local network via mDNS (you can also enter the gateway's IP address or hostname manually if Home Assistant is on another subnet/VLAN).
+2. Wait for the gateway LED to blink **green**.
+3. Briefly press the configuration button on the gateway.
+4. Wait for the LED to pulse slowly in **white**, then submit the form in Home Assistant to finish retrieving and storing the signing keys.
 
 ### Updating Keys Later
 
@@ -103,10 +102,9 @@ If local pairing isn't possible on your network, see the [advanced manual key ex
 
 ### Gateway pairing fails
 Check that:
-- Home Assistant and the VELUX gateway are on the same local network (no VLAN/firewall blocking TCP port `25050`).
-- The gateway IP address or hostname is correct.
-- The gateway LED is flashing *before* you press the physical gateway button.
-- You press **Submit** in Home Assistant *after* pressing the gateway button.
+- Home Assistant and the VELUX gateway are on the same local network (no VLAN/firewall blocking TCP port `25050`). If mDNS discovery is blocked across subnets/VLANs, enter the gateway's IP address or hostname manually.
+- The gateway LED is blinking **green** *before* you briefly press the physical configuration button.
+- The gateway LED is pulsing slowly in **white** when you press **Submit** in Home Assistant.
 
 If pairing still fails, power-cycle the gateway for 30 seconds and try again, or use [manual key extraction](dev/signing-key-extraction.md).
 
