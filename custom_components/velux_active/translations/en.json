@@ -7,8 +7,9 @@
     },
     "error": {
       "cannot_connect": "Failed to connect to the Velux Active service.",
+      "gateway_not_found": "Could not automatically find the VELUX gateway on the local network. Check that the gateway LED is pulsing slowly in white, or enter the gateway's local IP address or hostname below.",
       "invalid_auth": "Invalid email or password.",
-      "pairing_failed": "Gateway pairing failed. Make sure Home Assistant is on the same network as the gateway. If the gateway LED is flashing, press the gateway button and try the key retrieval step again. If pairing continues to fail, power-cycle the gateway and retry.",
+      "pairing_failed": "Gateway pairing failed. Make sure Home Assistant is on the same network as the gateway and that the gateway LED is pulsing slowly in white. If the LED is not blinking green or pulsing white, enable the option below to send the pairing command again, or power-cycle the gateway and retry.",
       "unknown": "Unexpected error."
     },
     "step": {
@@ -44,17 +45,15 @@
       },
       "pair": {
         "data": {
-          "gateway_host": "Gateway IP address or hostname"
+          "gateway_host": "Gateway IP address or hostname (optional)",
+          "resend_trigger": "Send pairing command to gateway again"
         },
-        "description": "Enter the local IP address or hostname of your VELUX gateway, then press Submit. Home Assistant will ask the VELUX cloud service to put the gateway into pairing mode. Wait for the gateway LED to start flashing before pressing the physical gateway button.",
         "data_description": {
-          "gateway_host": "Home Assistant must be able to reach this host on TCP port 25050 during pairing."
+          "gateway_host": "Leave blank to discover the gateway automatically via mDNS, or enter its local IP address or hostname if Home Assistant is on another subnet/VLAN (TCP port 25050).",
+          "resend_trigger": "Check this if the gateway LED is no longer blinking green or pulsing slowly in white."
         },
-        "title": "Start Gateway Pairing"
-      },
-      "pair_button": {
-        "description": "Now press the physical button on the VELUX gateway while its LED is flashing. Then press Submit here so Home Assistant can retrieve the signing keys from the local gateway.",
-        "title": "Authorize Gateway Pairing"
+        "description": "Home Assistant has put your VELUX gateway into pairing mode.\n\n1. Wait until the gateway LED is blinking green.\n2. Press the configuration button on the gateway briefly.\n3. Wait until the LED is pulsing slowly in white, then press Submit.",
+        "title": "Pair With VELUX Gateway"
       },
       "reauth_confirm": {
         "data": {
@@ -67,7 +66,8 @@
   },
   "options": {
     "error": {
-      "pairing_failed": "Gateway pairing failed. Make sure Home Assistant is on the same network as the gateway. If the gateway LED is flashing, press the gateway button and try the key retrieval step again. If pairing continues to fail, power-cycle the gateway and retry.",
+      "gateway_not_found": "Could not automatically find the VELUX gateway on the local network. Check that the gateway LED is pulsing slowly in white, or enter the gateway's local IP address or hostname below.",
+      "pairing_failed": "Gateway pairing failed. Make sure Home Assistant is on the same network as the gateway and that the gateway LED is pulsing slowly in white. If the LED is not blinking green or pulsing white, enable the option below to send the pairing command again, or power-cycle the gateway and retry.",
       "unknown": "Unexpected error."
     },
     "step": {
@@ -95,17 +95,15 @@
       },
       "pair": {
         "data": {
-          "gateway_host": "Gateway IP address or hostname"
+          "gateway_host": "Gateway IP address or hostname (optional)",
+          "resend_trigger": "Send pairing command to gateway again"
         },
-        "description": "Enter the local IP address or hostname of your VELUX gateway, then press Submit. Home Assistant will ask the VELUX cloud service to put the gateway into pairing mode. Wait for the gateway LED to start flashing before pressing the physical gateway button.",
         "data_description": {
-          "gateway_host": "Home Assistant must be able to reach this host on TCP port 25050 during pairing."
+          "gateway_host": "Leave blank to discover the gateway automatically via mDNS, or enter its local IP address or hostname if Home Assistant is on another subnet/VLAN (TCP port 25050).",
+          "resend_trigger": "Check this if the gateway LED is no longer blinking green or pulsing slowly in white."
         },
-        "title": "Start Gateway Pairing"
-      },
-      "pair_button": {
-        "description": "Now press the physical button on the VELUX gateway while its LED is flashing. Then press Submit here so Home Assistant can retrieve the signing keys from the local gateway.",
-        "title": "Authorize Gateway Pairing"
+        "description": "Home Assistant has put your VELUX gateway into pairing mode.\n\n1. Wait until the gateway LED is blinking green.\n2. Press the configuration button on the gateway briefly.\n3. Wait until the LED is pulsing slowly in white, then press Submit.",
+        "title": "Pair With VELUX Gateway"
       }
     }
   }

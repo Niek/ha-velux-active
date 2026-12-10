@@ -29,12 +29,18 @@ from .const import (
     DOMAIN,
     LOGGER,
 )
-from .pairing import SigningKey, VeluxPairingError, retrieve_signing_key
+from .pairing import (
+    NETCOM_PORT,
+    SigningKey,
+    VeluxPairingError,
+    async_discover_gateway,
+    retrieve_signing_key,
+)
+from .signing import SigningConfig
 
 STEP_USER_DATA_SCHEMA = vol.Schema(
     {vol.Required(CONF_USERNAME): str, vol.Required(CONF_PASSWORD): str}
 )
-
 STEP_KEYS_DATA_SCHEMA = vol.Schema(
     {
         vol.Optional(CONF_HASH_SIGN_KEY, default=""): str,
@@ -47,6 +53,13 @@ PAIRING_METHOD_MANUAL = "manual"
 PAIRING_METHOD_SKIP = "skip"
 FIELD_GATEWAY_HOST = "gateway_host"
 FIELD_GATEWAY = "gateway"
+FIELD_RESEND_TRIGGER = "resend_trigger"
+STEP_PAIR_SCHEMA = vol.Schema(
+    {
+        vol.Optional(FIELD_GATEWAY_HOST): str,
+        vol.Optional(FIELD_RESEND_TRIGGER, default=False): bool,
+    }
+)
 
 STEP_PAIRING_METHOD_SCHEMA = vol.Schema(
     {
@@ -56,16 +69,13 @@ STEP_PAIRING_METHOD_SCHEMA = vol.Schema(
             selector.SelectSelectorConfig(
                 options=[
                     selector.SelectOptionDict(
-                        value=PAIRING_METHOD_AUTO,
-                        label="Pair with gateway",
+                        value=PAIRING_METHOD_AUTO, label="Pair with gateway"
                     ),
                     selector.SelectOptionDict(
-                        value=PAIRING_METHOD_MANUAL,
-                        label="Enter keys manually",
+                        value=PAIRING_METHOD_MANUAL, label="Enter keys manually"
                     ),
                     selector.SelectOptionDict(
-                        value=PAIRING_METHOD_SKIP,
-                        label="Skip roof-window signing",
+                        value=PAIRING_METHOD_SKIP, label="Skip roof-window signing"
                     ),
                 ],
                 mode=selector.SelectSelectorMode.DROPDOWN,
@@ -74,18 +84,17 @@ STEP_PAIRING_METHOD_SCHEMA = vol.Schema(
     }
 )
 
-STEP_PAIR_SCHEMA = vol.Schema({vol.Required(FIELD_GATEWAY_HOST): str})
-STEP_PAIR_BUTTON_SCHEMA = vol.Schema({})
-
 
 class _VeluxPairingFlow:
     """Shared automatic gateway-pairing steps."""
 
     _pairing_log_context = ""
     _pair_gateway_choices: dict[str, tuple[str, str, str]]
-    _pair_gateway_host: str
+    _pair_gateway_host: str = ""
+    _pair_gateway_port: int = NETCOM_PORT
     _pair_gateway_id: str
     _pair_home_id: str
+    _pair_triggered: bool = False
 
     def _get_pairing_client(self) -> VeluxActiveClient:
         raise NotImplementedError
@@ -133,59 +142,92 @@ class _VeluxPairingFlow:
     async def async_step_pair(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Ask the gateway to start local pairing mode."""
+        """Trigger gateway pairing mode and retrieve signing keys."""
         errors: dict[str, str] = {}
 
-        if user_input is not None:
-            self._pair_gateway_host = user_input[FIELD_GATEWAY_HOST].strip()
-            try:
-                await self._async_trigger_pairing(self._get_pairing_client())
-            except (VeluxActiveCannotConnect, VeluxPairingError) as err:
-                LOGGER.warning("Failed to start VELUX gateway pairing: %s", err)
-                errors["base"] = "pairing_failed"
-            except Exception:
-                LOGGER.exception(
-                    "Unexpected error starting Velux Active%s pairing",
-                    self._pairing_log_context,
-                )
-                errors["base"] = "unknown"
+        if user_input is None:
+            await self._async_start_pairing_mode(errors)
+            if not self._pair_gateway_host and (
+                found := await self._async_discover_pairing_gateway(2.0)
+            ):
+                self._pair_gateway_host, self._pair_gateway_port = found
+        else:
+            host = user_input.get(FIELD_GATEWAY_HOST, "").strip()
+            if host != self._pair_gateway_host:
+                self._pair_gateway_host, self._pair_gateway_port = host, NETCOM_PORT
+
+            if not self._pair_triggered or user_input.get(FIELD_RESEND_TRIGGER):
+                await self._async_start_pairing_mode(errors)
             else:
-                return await self.async_step_pair_button()
+                target = (
+                    (self._pair_gateway_host, self._pair_gateway_port)
+                    if self._pair_gateway_host
+                    else await self._async_discover_pairing_gateway(15.0)
+                )
+                if target is None:
+                    errors["base"] = "gateway_not_found"
+                else:
+                    self._pair_gateway_host, self._pair_gateway_port = target
+                    try:
+                        signing_key = await self._async_retrieve_pairing_key(*target)
+                    except VeluxPairingError as err:
+                        LOGGER.warning("VELUX gateway pairing failed: %s", err)
+                        errors["base"] = "pairing_failed"
+                    except Exception:
+                        LOGGER.exception(
+                            "Unexpected error during Velux Active%s pairing",
+                            self._pairing_log_context,
+                        )
+                        errors["base"] = "unknown"
+                    else:
+                        return self._finish_pairing(signing_key)
 
         return self.async_show_form(
             step_id="pair",
-            data_schema=STEP_PAIR_SCHEMA,
+            data_schema=self.add_suggested_values_to_schema(
+                STEP_PAIR_SCHEMA,
+                {
+                    FIELD_GATEWAY_HOST: self._pair_gateway_host,
+                    FIELD_RESEND_TRIGGER: False,
+                },
+            ),
             errors=errors,
         )
 
-    async def async_step_pair_button(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Retrieve signing keys after the gateway button was pressed."""
-        errors: dict[str, str] = {}
+    async def _async_start_pairing_mode(self, errors: dict[str, str]) -> None:
+        """Send the cloud retrieve_key trigger to put the gateway into pairing mode."""
+        try:
+            await self._async_trigger_pairing(self._get_pairing_client())
+        except (VeluxActiveCannotConnect, VeluxPairingError) as err:
+            LOGGER.warning("Failed to start VELUX gateway pairing: %s", err)
+            self._pair_triggered = False
+            errors["base"] = "pairing_failed"
+        except Exception:
+            LOGGER.exception(
+                "Unexpected error starting Velux Active%s pairing",
+                self._pairing_log_context,
+            )
+            self._pair_triggered = False
+            errors["base"] = "unknown"
+        else:
+            self._pair_triggered = True
 
-        if user_input is not None:
-            try:
-                signing_key = await self._async_retrieve_pairing_key(
-                    self._pair_gateway_host
-                )
-            except VeluxPairingError as err:
-                LOGGER.warning("VELUX gateway pairing failed: %s", err)
-                errors["base"] = "pairing_failed"
-            except Exception:
-                LOGGER.exception(
-                    "Unexpected error during Velux Active%s pairing",
-                    self._pairing_log_context,
-                )
-                errors["base"] = "unknown"
-            else:
-                return self._finish_pairing(signing_key)
+    async def _async_discover_pairing_gateway(
+        self, timeout: float
+    ) -> tuple[str, int] | None:
+        """Discover the selected gateway's local IP and port via Home Assistant Zeroconf."""
+        try:
+            from homeassistant.components import zeroconf
 
-        return self.async_show_form(
-            step_id="pair_button",
-            data_schema=STEP_PAIR_BUTTON_SCHEMA,
-            errors=errors,
-        )
+            aiozc = await zeroconf.async_get_async_instance(self.hass)
+            return await async_discover_gateway(
+                aiozc.zeroconf, self._pair_gateway_id, timeout=timeout
+            )
+        except Exception as err:
+            LOGGER.debug(
+                "mDNS discovery for %s skipped/failed: %s", self._pair_gateway_id, err
+            )
+            return None
 
     async def _async_trigger_pairing(self, client: VeluxActiveClient) -> None:
         """Trigger gateway key retrieval."""
@@ -193,10 +235,12 @@ class _VeluxPairingFlow:
             self._pair_home_id, self._pair_gateway_id
         )
 
-    async def _async_retrieve_pairing_key(self, host: str) -> SigningKey:
+    async def _async_retrieve_pairing_key(
+        self, host: str, port: int = NETCOM_PORT
+    ) -> SigningKey:
         """Fetch the key from the local gateway listener."""
         return await self.hass.async_add_executor_job(
-            lambda: retrieve_signing_key(host=host)
+            lambda: retrieve_signing_key(host=host, port=port)
         )
 
     def _set_pairing_gateway(self, choice: str) -> None:
@@ -204,6 +248,9 @@ class _VeluxPairingFlow:
         self._pair_home_id, self._pair_gateway_id, _ = self._pair_gateway_choices[
             choice
         ]
+        self._pair_gateway_host = ""
+        self._pair_gateway_port = NETCOM_PORT
+        self._pair_triggered = False
 
 
 class VeluxActiveConfigFlow(_VeluxPairingFlow, ConfigFlow, domain=DOMAIN):
@@ -275,12 +322,7 @@ class VeluxActiveConfigFlow(_VeluxPairingFlow, ConfigFlow, domain=DOMAIN):
     async def async_step_keys(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Optional step to enter window signing keys.
-
-        These keys are required for roof window control (open/close/stop/position).
-        Roller shutters and blinds work without them.
-        See the integration documentation for instructions on obtaining your keys.
-        """
+        """Optional step to enter window signing keys."""
         if user_input is not None:
             self._entry_data[CONF_HASH_SIGN_KEY] = user_input.get(
                 CONF_HASH_SIGN_KEY, ""
@@ -374,13 +416,10 @@ class VeluxActiveConfigFlow(_VeluxPairingFlow, ConfigFlow, domain=DOMAIN):
 
 
 class VeluxActiveOptionsFlow(_VeluxPairingFlow, OptionsFlow):
-    """Handle options for an existing Velux Active config entry.
-
-    Allows users to update their window signing keys without deleting
-    and re-adding the integration — useful after re-pairing the gateway.
-    """
+    """Handle options for an existing Velux Active config entry."""
 
     _pairing_log_context = " options"
+    _pairing_client: VeluxActiveClient | None = None
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
@@ -420,33 +459,31 @@ class VeluxActiveOptionsFlow(_VeluxPairingFlow, OptionsFlow):
                 },
             )
 
-        current_key = self.config_entry.data.get(
-            CONF_HASH_SIGN_KEY,
-            self.config_entry.options.get(CONF_HASH_SIGN_KEY, ""),
+        current = SigningConfig.from_mapping(
+            {**self.config_entry.data, **self.config_entry.options}
         )
-        current_id = self.config_entry.data.get(
-            CONF_SIGN_KEY_ID,
-            self.config_entry.options.get(CONF_SIGN_KEY_ID, ""),
-        )
-
         return self.async_show_form(
             step_id="keys",
             data_schema=vol.Schema(
                 {
-                    vol.Optional(CONF_HASH_SIGN_KEY, default=current_key): str,
-                    vol.Optional(CONF_SIGN_KEY_ID, default=current_id): str,
+                    vol.Optional(
+                        CONF_HASH_SIGN_KEY, default=current.hash_sign_key
+                    ): str,
+                    vol.Optional(CONF_SIGN_KEY_ID, default=current.sign_key_id): str,
                 }
             ),
         )
 
     def _get_pairing_client(self) -> VeluxActiveClient:
-        entry_data = self.config_entry.data
-        return VeluxActiveClient(
-            async_get_clientsession(self.hass),
-            entry_data[CONF_USERNAME],
-            entry_data[CONF_PASSWORD],
-            initial_tokens=OAuthTokens.from_mapping(entry_data),
-        )
+        if self._pairing_client is None:
+            entry_data = self.config_entry.data
+            self._pairing_client = VeluxActiveClient(
+                async_get_clientsession(self.hass),
+                entry_data[CONF_USERNAME],
+                entry_data[CONF_PASSWORD],
+                initial_tokens=OAuthTokens.from_mapping(entry_data),
+            )
+        return self._pairing_client
 
     def _finish_pairing(self, signing_key: SigningKey) -> ConfigFlowResult:
         return self.async_create_entry(

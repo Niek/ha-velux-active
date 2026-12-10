@@ -1,6 +1,9 @@
 {
   "domain": "velux_active",
   "name": "Velux Active with Netatmo",
+  "after_dependencies": [
+    "zeroconf"
+  ],
   "codeowners": [],
   "config_flow": true,
   "documentation": "https://github.com/Niek/ha-velux-active",
