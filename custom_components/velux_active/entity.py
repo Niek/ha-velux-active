@@ -160,17 +160,15 @@ def module_device_info(
         if firmware_revision is not None and str(firmware_revision)
         else None
     )
-    info = DeviceInfo(
+    return DeviceInfo(
         configuration_url=CONTROL_URL,
         identifiers={(DOMAIN, module_id)},
         manufacturer=MANUFACTURER,
         model=model,
         name=name or module_id,
+        suggested_area=suggested_area,
         sw_version=sw_version,
     )
-    if suggested_area is not None:
-        info["suggested_area"] = suggested_area
-    return info
 
 
 def sensor_module_device_info(
