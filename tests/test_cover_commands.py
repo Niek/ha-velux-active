@@ -45,6 +45,19 @@ def cover():
     return entity
 
 
+def test_cover_suggests_area_only_when_assigned_to_a_room(cover):
+    assert cover.device_info.suggested_area is None
+
+    cover.module.room_id = "room1"
+    cover.coordinator.data.homes = {
+        "home1": SimpleNamespace(
+            modules={"shutter1": cover.module},
+            rooms={"room1": SimpleNamespace(name="Bedroom")},
+        )
+    }
+    assert cover.device_info.suggested_area == "Bedroom"
+
+
 def test_position_thresholds_absent_without_pyatmo_support(cover):
     assert cover.extra_state_attributes == {}
 

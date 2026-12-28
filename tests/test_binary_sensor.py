@@ -94,4 +94,4 @@ def test_gateway_sensors_share_device_metadata():
     rain = binary_sensor.VeluxGatewayRainBinarySensor(coordinator, "gateway1")
 
     assert connectivity.device_info == rain.device_info
-    assert connectivity.device_info["identifiers"] == {("velux_active", "gateway1")}
+    assert connectivity.device_info.identifiers == {("velux_active", "gateway1")}

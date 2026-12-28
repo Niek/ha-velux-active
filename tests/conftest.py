@@ -56,9 +56,15 @@ class OptionsFlow(FlowBase):
     pass
 
 
-class DeviceInfo(dict):
-    def __init__(self, **kwargs: Any) -> None:
-        super().__init__(kwargs)
+@dataclass(kw_only=True, slots=True)
+class DeviceInfo:
+    identifiers: set[tuple[str, str]]
+    configuration_url: str | None = None
+    manufacturer: str | None = None
+    model: str | None = None
+    name: str | None = None
+    suggested_area: str | None = None
+    sw_version: str | None = None
 
 
 class UpdateFailed(Exception):
