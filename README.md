@@ -160,7 +160,7 @@ When multiple windows are commanded together (e.g. via a Home Assistant cover gr
 
 This repository includes `client.py`, a standalone `uv` script for testing login, device discovery, raw API responses, realtime events, and cover commands outside Home Assistant.
 
-Both the integration and `client.py` identify as Android app version `791304000` (app 3.4.0.0). You can override this in the CLI with `--app-version` or `VELUX_APP_VERSION`.
+Both the integration and `client.py` identify as Android app version `791304200` (app 3.4.2.0). You can override this in the CLI with `--app-version` or `VELUX_APP_VERSION`.
 
 ```sh
 ./client.py login you@example.com 'your-password'
